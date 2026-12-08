@@ -34,8 +34,8 @@ GitHub 发行页  https://github.com/nhovongoc0-max/trend-workbench/releases
 Apple 关于首次打开的说明
 https://support.apple.com/zh-cn/102445
 
-开发者（DeFi狙击手）  https://x.com/bi_9527zx
-社区交流  https://t.me/jujishou9527
+开发者（Craw2022）  https://x.com/bigbillge
+社区交流  https://t.me/craw2022
 """
 
 

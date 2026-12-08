@@ -53,8 +53,8 @@ for (const language of ['zh', 'en'] as const) {
     // Expected official identities are independent of the application configuration.
     const required = [
       ['/', language === 'zh' ? '趋势判断工作台' : 'Trend Workbench'],
-      ['https://x.com/bi_9527zx', language === 'zh' ? '开发者（DeFi狙击手）' : 'Developer (DeFi狙击手)'],
-      ['https://t.me/jujishou9527', language === 'zh' ? '社区交流' : 'Community'],
+      ['https://x.com/bigbillge', language === 'zh' ? '开发者（Craw2022）' : 'Developer (Craw2022)'],
+      ['https://t.me/craw2022', language === 'zh' ? '社区交流' : 'Community'],
     ];
     for (const [href, text] of required) {
       assert.deepEqual(anchors.filter(link => link.href === href || link.text === text), [{href, text}],

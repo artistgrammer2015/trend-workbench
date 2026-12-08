@@ -367,7 +367,7 @@ static NSString *const mapContentRules = @"[{\"trigger\":{\"url-filter\":\"^http
             return;
         }
         // Only these exact external pages may open, in the default browser.
-        NSArray<NSString *> *external = @[@"https://x.com/bi_9527zx", @"https://t.me/jujishou9527"];
+        NSArray<NSString *> *external = @[@"https://x.com/bigbillge", @"https://t.me/craw2022"];
         if (action.navigationType == WKNavigationTypeLinkActivated && [external containsObject:url.absoluteString]) {
             [NSWorkspace.sharedWorkspace openURL:url];
         }

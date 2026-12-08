@@ -45,7 +45,7 @@ def check_server(resources, host_node, check_feed):
             assert re.fullmatch(r"[a-f0-9]{64}", manifest["buildId"]) and health["buildId"] == manifest["buildId"]
             assert "趋势判断工作台" in read_local(port, "/").decode()
             script = read_local(port, "/app.js")
-            assert b"https://x.com/bi_9527zx" in script and b"https://t.me/jujishou9527" in script
+            assert b"https://x.com/bigbillge" in script and b"https://t.me/craw2022" in script
             assert read_local(port, "/style.css")
             for sound in ("rifle", "cannon", "impact"):
                 assert read_local(port, f"/battle-audio/{sound}.wav")[:4] == b"RIFF"
