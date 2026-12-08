@@ -97,7 +97,7 @@ export function PlanConfluence({analysis,plan,language}:{analysis:Analysis;plan:
   </div>;
 }
 
-export default function ConfluencePanel({analysis,loading,language:override,interval,market,forecast,dataFresh=true,breakoutFlow}:{analysis:Analysis|null;loading:boolean;language?:Language;interval?:Interval;market?:Market;forecast?:MarketForecast;dataFresh?:boolean;breakoutFlow?:ReactNode}) {
+export default function ConfluencePanel({analysis,loading,language:override,interval,market,forecast,dataFresh=true,breakoutFlow,tabs}:{analysis:Analysis|null;loading:boolean;language?:Language;interval?:Interval;market?:Market;forecast?:MarketForecast;dataFresh?:boolean;breakoutFlow?:ReactNode;tabs?:ReactNode}) {
   const languageContext=useLanguage();
   const language=override??languageContext.language;
   const t=(zh:string,en:string)=>pick(language,zh,en);
@@ -114,7 +114,7 @@ export default function ConfluencePanel({analysis,loading,language:override,inte
   const momentum=c?.macd.momentum==='strengthening'?t('动能增强','Momentum strengthening'):c?.macd.momentum==='weakening'?t('动能减弱','Momentum weakening'):t('动能平稳','Momentum steady');
   const volume=c?.volume.participation==='expanded'?t('放量','Expanded volume'):c?.volume.participation==='low'?t('量能偏低','Low volume'):t('量能正常','Normal volume');
   return <section className="confluence-card panel" aria-label={t('综合判断','Combined assessment')} data-testid="confluence-panel">
-    <div className="card-top"><span><Activity size={18}/>{t('综合判断','Combined assessment')}</span><span className="confluence-mode">{t('辅助参考','Supporting context')}</span></div>
+    <div className="card-top">{tabs??<span><Activity size={18}/>{t('综合判断','Combined assessment')}</span>}<span className="confluence-mode">{t('辅助参考','Supporting context')}</span></div>
     {interval&&<p className="confluence-period micro-copy" data-testid="confluence-period">{t('当前周期：','Current period: ')}{pick(language,...intervalNames[interval])} · {t('K线结束后确认','Confirmed after candle close')}{market==='crypto'&&t(' · 全天连续交易',' · Trades 24/7')}{market==='commodity'&&t(' · 期货电子盘',' · Futures electronic session')}</p>}
     {forecast&&<>
       <h2 className={`confluence-decision ${dataFresh&&forecast.status==='ready'&&forecast.direction!=='neutral'?forecast.direction:'quiet'}`}><ForecastTitleText forecast={forecast} language={language} dataFresh={dataFresh}/></h2>

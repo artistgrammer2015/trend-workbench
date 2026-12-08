@@ -4,6 +4,8 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Minus, Plus, ScanLine } from 'lucide-react';
 import type { Analysis, Candle, Interval, Market } from '@/lib/market-types';
 import {breakoutVwap,type VwapResult} from '@/lib/breakout-vwap';
+import {biasPct,sma} from '@/lib/ajstock-signal';
+import {MA_PERIODS,closeMaSeries,maPolylines} from '@/lib/moving-average';
 import { useLanguage } from '@/lib/language';
 import { isDirectionUnclear } from '@/lib/plan-presentation';
 import type { MarketForecast } from '@/lib/forecast-types';
@@ -17,7 +19,7 @@ import { analyze } from '@/lib/chan';
 import { translateAnalysis } from '@/lib/analysis-i18n';
 import type {CenterLayerMode} from './center-layer-selector';
 
-export interface Layers { strokes: boolean; segments: boolean; centers: boolean; signals: boolean; scenarios: boolean; fractals: boolean; setups: boolean; anchoredVwap?:boolean }
+export interface Layers { strokes: boolean; segments: boolean; centers: boolean; signals: boolean; scenarios: boolean; fractals: boolean; setups: boolean; anchoredVwap?:boolean; movingAverages?:boolean }
 export interface ChartHistoryPaging {
   status:'ready'|'loading'|'end'|'unsupported'|'error';
   onLoad:()=>void;
@@ -162,6 +164,8 @@ export default function TerminalChart({candles:loaded, liveBar, snapshotCandles=
     [browsingArchive,snapshots,penMode,market,interval,symbol,source]);
   const analysis=useMemo(()=>pastAnalysis?translateAnalysis(pastAnalysis,language):currentAnalysis,[pastAnalysis,language,currentAnalysis]);
   const strokeCenters=useMemo(()=>pastAnalysis?buildStrokeCenters(pastAnalysis.strokes):currentCenters,[pastAnalysis,currentCenters]);
+  const maSeries=useMemo(()=>MA_PERIODS.map(period=>closeMaSeries(candles,period)),[candles]);
+  const showMa=layers.movingAverages!==false;
   const start=viewport.start-offset,end=viewport.end-offset;
   const visible = candles.slice(start,end);
   const vwap=useBreakoutVwap(!!layers.anchoredVwap,snapshots,Math.min(snapshots.length,end),market,interval,source);
@@ -203,21 +207,24 @@ export default function TerminalChart({candles:loaded, liveBar, snapshotCandles=
     const from=candles[c.startIndex],to=candles[c.endIndex];
     const period=`${t('起止','Period')} ${from?stamp(from.time,true,interval,locale):'—'} — ${to?stamp(to.time,true,interval,locale):'—'}`;
     const description=`${name} ${code} · ${t('上沿 ZG','Upper ZG')} ${priceText(c.high)} / ${lower} · ${period}${layer==='stroke'?t(' · 局部已确认笔重叠',' · Local overlap of confirmed strokes'):''}`;
-    const textWidth=(value:string)=>Array.from(value).reduce((width,char)=>width+(char.charCodeAt(0)>255?12:7),0);
+    const textWidth=(value:string)=>Array.from(value).reduce((width,char)=>width+(char.charCodeAt(0)>255?11:6.4),0);
     return {...item,key:`${layer}-${number}`,code,upper,lower,description,labelWidth:Math.max(textWidth(upper),textWidth(lower)),compactWidth:textWidth(code)};
   });
-  const occupiedLabels:{x:number;y:number;width:number;height:number}[]=[],centerLabels=new Map<string,'full'|'compact'>();
-  // Keep the larger segment labels readable; local labels use remaining space.
+  // Center notes sit outside the box at its lower-right corner (above it when the box reaches the chart bottom),
+  // drawn over the candles so they are never hidden. Larger segment notes are placed first.
+  const occupiedLabels:{x:number;y:number;width:number;height:number}[]=[];
+  const centerLabels=new Map<string,{mode:'full'|'compact';right:number;top:number}>();
   for(const item of [...centerDrawings].sort((a,b)=>Number(a.layer==='stroke')-Number(b.layer==='stroke'))){
-    const g=item.geometry,height=g.visibleBottom-g.visibleTop;
-    const candidates=[
-      ...(g.width>=item.labelWidth+10&&height>=35?[{mode:'full' as const,width:item.labelWidth,height:32}]:[]),
-      ...(g.width>=Math.max(40,item.compactWidth+10)&&height>=18?[{mode:'compact' as const,width:item.compactWidth,height:18}]:[]),
-    ];
-    for(const candidate of candidates){
-      const area={x:g.x+5,y:g.visibleTop,width:candidate.width,height:candidate.height};
-      if(occupiedLabels.some(a=>area.x<a.x+a.width+6&&area.x+area.width+6>a.x&&area.y<a.y+a.height+4&&area.y+area.height+4>a.y))continue;
-      occupiedLabels.push(area);centerLabels.set(item.key,candidate.mode);break;
+    const g=item.geometry;
+    for(const candidate of [{mode:'full' as const,width:item.labelWidth,height:30},{mode:'compact' as const,width:item.compactWidth,height:16}]){
+      let right=Math.min(g.x+g.width,plotEnd-3);
+      if(right-candidate.width<LEFT+2)right=LEFT+2+candidate.width;
+      let top=g.visibleBottom+3;
+      if(top+candidate.height>TOP+PH)top=g.visibleTop-candidate.height-3;
+      if(top<TOP)top=Math.max(TOP,g.visibleBottom-candidate.height-2);
+      const area={x:right-candidate.width,y:top,width:candidate.width,height:candidate.height};
+      if(occupiedLabels.some(a=>area.x<a.x+a.width+6&&area.x+area.width+6>a.x&&area.y<a.y+a.height+3&&area.y+area.height+3>a.y))continue;
+      occupiedLabels.push(area);centerLabels.set(item.key,{mode:candidate.mode,right,top});break;
     }
   }
   const maxVol = Math.max(...visible.map(c=>c.volume),1);
@@ -231,6 +238,12 @@ export default function TerminalChart({candles:loaded, liveBar, snapshotCandles=
   const my = (v:number)=>MID-v/maxMacd*MP;
   const selected = hover ? candles[hover.index] : visible.at(-1);
   const selectedIndex=hover?.index??end-1;
+  const selectedPrior=selectedIndex>0?candles[selectedIndex-1]:undefined;
+  const selectedChange=selected&&selectedPrior&&selectedPrior.close!==0?(selected.close-selectedPrior.close)/selectedPrior.close*100:null;
+  // MA20/MA60 乖离（AJStock 口径）：收盘价相对当前周期均线的偏离。
+  const closesUpTo=selected?candles.slice(Math.max(0,selectedIndex-59),selectedIndex+1).map(c=>c.close):[];
+  const selectedBias20=selected?biasPct(selected.close,sma(closesUpTo,20)):null;
+  const selectedBias60=selected?biasPct(selected.close,sma(closesUpTo,60)):null;
   const last=candles.at(-1);
   const hoverPrice=hover&&selected&&hover.y>=TOP&&hover.y<=TOP+PH
     ?hi-(hover.y-TOP)/PH*(hi-lo):null;
@@ -296,6 +309,10 @@ export default function TerminalChart({candles:loaded, liveBar, snapshotCandles=
         {selected?<><time>{stamp(selected.time,true,interval,locale)}</time>
           {([[t('开','O'),selected.open],[t('高','H'),selected.high],[t('低','L'),selected.low],[t('收','C'),selected.close]] as const).map(([label,value])=>
             <span key={label}>{label}<b style={{color:selected.close>=selected.open?upColor:downColor}}>{priceText(value)}</b></span>)}
+          {selectedChange!==null&&<span>{t('涨跌','Chg')}<b style={{color:selectedChange>=0?upColor:downColor}}>{selectedChange>0?'+':''}{selectedChange.toFixed(2)}%</b></span>}
+          {([[t('MA20乖离','MA20 bias'),selectedBias20],[t('MA60乖离','MA60 bias'),selectedBias60]] as const).map(([label,value])=>value!==null&&
+            <span key={label} title={t('收盘价相对当前周期均线的偏离（AJStock 正乖离口径）','Close vs moving average on this interval (AJStock bias)')}>{label}<b style={{color:value>=0?upColor:downColor}}>{value>0?'+':''}{value.toFixed(2)}%</b></span>)}
+          {showMa&&<><span className="ma-legend-break" aria-hidden="true"/>{MA_PERIODS.map((period,k)=>{const v=maSeries[k][selectedIndex];return <span key={period} className="ma-legend-item" title={t(`${period}根K线收盘均价`,`${period}-bar average close`)}><i style={{background:`var(--chart-ma${period})`}}/>MA{period}<b style={{color:`var(--chart-ma${period})`}}>{v===null||v===undefined?'—':priceText(v)}</b></span>;})}</>}
         </>:<span>{t('等待行情数据','Waiting for market data')}</span>}
       </div>
       <div className="trading-zoom">
@@ -329,8 +346,6 @@ export default function TerminalChart({candles:loaded, liveBar, snapshotCandles=
           return <g key={key} data-testid="chart-center" data-start-index={c.startIndex} data-end-index={c.endIndex} data-center-number={number} data-center-layer={layer} role="group" aria-label={description}>
             <title>{description}</title>
             <rect data-testid="chart-center-box" x={g.x} y={g.y} width={g.width} height={g.height} fill={layer==='stroke'?'var(--chart-pen)':'var(--chart-segment)'} fillOpacity={layer==='stroke'?'.07':'.09'} stroke={layer==='stroke'?'var(--chart-pen)':'var(--chart-segment)'} strokeOpacity={layer==='stroke'?'.9':'.65'} strokeWidth={layer==='stroke'?'1.2':'.8'} strokeDasharray={c.status==='broken'?'3 3':undefined}/>
-            {centerLabels.get(key)==='full'&&<text data-testid="chart-center-label" x={g.x+5} y={g.visibleTop+14} fill={color} fontSize="12" stroke="var(--chart-paper)" strokeWidth="3" paintOrder="stroke"><tspan>{upper}</tspan><tspan x={g.x+5} dy="15">{lower}</tspan></text>}
-            {centerLabels.get(key)==='compact'&&<text data-testid="chart-center-compact-label" x={g.x+5} y={g.visibleTop+13} fill={color} fontSize="12" fontWeight="600" stroke="var(--chart-paper)" strokeWidth="3" paintOrder="stroke">{code}</text>}
           </g>;
         })}
       </g>
@@ -344,6 +359,15 @@ export default function TerminalChart({candles:loaded, liveBar, snapshotCandles=
       })}
       {layers.strokes&&analysis?.strokes.filter(s=>s.to.index>=start&&s.from.index<end).map((s,i)=><line key={i} x1={x(s.from.index)} x2={x(s.to.index)} y1={y(s.from.price)} y2={y(s.to.price)} stroke="var(--chart-pen)" strokeWidth="1.1" opacity=".72" strokeDasharray={s.confirmed?undefined:'4 4'}/>)}
       {layers.segments&&analysis?.segments.filter(s=>s.to.index>=start&&s.from.index<end).map((s,i)=><line key={i} x1={x(s.from.index)} x2={x(s.to.index)} y1={y(s.from.price)} y2={y(s.to.price)} stroke="var(--chart-segment)" strokeWidth="1.55" opacity=".86" strokeDasharray={s.confirmed?undefined:'5 4'}/>)}
+      {layers.centers&&<g data-testid="chart-center-notes">{centerDrawings.map(({key,layer,code,upper,lower,description})=>{
+        const note=centerLabels.get(key);if(!note)return null;
+        const color=layer==='stroke'?'var(--chart-pen)':'var(--chart-segment)';
+        return <text key={key} data-testid={note.mode==='full'?'chart-center-label':'chart-center-compact-label'} x={note.right} y={note.top+11} textAnchor="end" fill={color} fontSize="11" fontWeight={note.mode==='compact'?600:500} stroke="var(--chart-paper)" strokeWidth="3" strokeLinejoin="round" paintOrder="stroke">
+          <title>{description}</title>
+          {note.mode==='full'?<><tspan>{upper}</tspan><tspan x={note.right} dy="14">{lower}</tspan></>:code}
+        </text>;
+      })}</g>}
+      {showMa&&<g data-testid="moving-averages" fill="none" strokeWidth="1.2" strokeLinejoin="round">{MA_PERIODS.map((period,k)=>maPolylines(maSeries[k],start,end,x,y).map((points,j)=><polyline key={`${period}-${j}`} points={points} stroke={`var(--chart-ma${period})`}/>))}</g>}
       {visibleVwap.length>0&&<g data-testid="breakout-vwap-line" aria-label={t('中枢突破后的成交量加权均价','Volume-weighted average since the center breakout')} stroke="var(--chart-vwap)" fill="none">
         <polyline points={visibleVwap.map(p=>`${x(p.index)},${y(p.value)}`).join(' ')} strokeWidth="2" strokeLinejoin="round"/>
         <circle cx={x(visibleVwap[visibleVwap.length-1].index)} cy={y(visibleVwap[visibleVwap.length-1].value)} r="2.5" fill="var(--chart-vwap)"/>

@@ -208,3 +208,12 @@ html[data-workbench-theme]:not([data-workbench-theme="mint"]) .trading-workspace
 @media (max-width: 700px) {
   html[data-workbench-theme]:not([data-workbench-theme="mint"]) .trading-workspace .chart-panel { border-radius: 0; }
 }
+
+/* Moving averages need lighter strokes on the dark canvases. */
+html:is([data-workbench-theme="tradingview"],[data-workbench-theme="amethyst"]) .trading-chart {
+  --chart-ma5: #f5c242;
+  --chart-ma10: #5aa3ff;
+  --chart-ma20: #f06cc0;
+  --chart-ma30: #4fd1df;
+  --chart-ma60: #d9b38c;
+}

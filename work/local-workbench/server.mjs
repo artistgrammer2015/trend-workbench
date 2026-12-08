@@ -1,10 +1,12 @@
 import http from 'node:http';
+import { randomUUID } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { dirname, resolve, relative, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MarketError, getCandles, getOlderHistory, getWorkbenchLiveQuote, getJournalMinutes, getSpotFlow, getBattleTape, searchInstruments, parseMarket, parseSearchMarket, parseInterval, normalizeSymbol, latestHistoryGap, resetMarketNetworkFailures } from './market-data.mjs';
 import { createNetworkRouteMonitor } from './network-bootstrap.mjs';
 import { createHistoryCache } from './history-cache.mjs';
+import { createLlmService, LlmError } from './llm.mjs';
 
 // Market adapters perform no requests at module load. Configure the existing
 // user network route before starting the listener or making any market request.
@@ -34,6 +36,17 @@ const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=u
 const json=(res,status,value)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(value));};
 const windows=new Set();
 const archive=createHistoryCache({getCandles,getOlderHistory,latestHistoryGap});
+const llm=createLlmService(process.env.TREND_WORKBENCH_LLM_CONFIG?{configPath:process.env.TREND_WORKBENCH_LLM_CONFIG}:{});
+const llmJobs=new Map();
+const LLM_BODY_LIMIT=256*1024;
+// Only the AI endpoints accept a body. A JSON content type cannot be sent by a
+// plain cross-site form, and the Host/Origin checks above still apply.
+async function readJson(req){
+  if(!(req.headers['content-type']||'').toLowerCase().startsWith('application/json'))throw new LlmError('需要 JSON 请求。',415);
+  const chunks=[];let size=0;
+  for await(const chunk of req){size+=chunk.length;if(size>LLM_BODY_LIMIT)throw new LlmError('请求内容过大。',413);chunks.push(chunk);}
+  try{return JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw new LlmError('JSON 格式错误。',400);}
+}
 let exitTimer;
 function shutdown(){
   console.log('No workbench windows remain. Stopping local service.');
@@ -52,9 +65,27 @@ const server=http.createServer(async(req,res)=>{
   // using the desktop service and its locally configured data feeds.
   if(![`127.0.0.1:${port}`,`localhost:${port}`].includes(req.headers.host||''))return json(res,403,{error:'Local host only'});
   if(req.headers.origin&&![origin,`http://localhost:${port}`].includes(req.headers.origin))return json(res,403,{error:'Local origin only'});
-  if(req.method!=='GET'&&req.method!=='HEAD')return json(res,405,{error:'Read-only endpoint'});
+  const llmPost=req.method==='POST'&&['/api/llm/config','/api/llm/analyze'].includes((req.url||'').split('?')[0]);
+  if(req.method!=='GET'&&req.method!=='HEAD'&&!llmPost)return json(res,405,{error:'Read-only endpoint'});
   try{
     const url=new URL(req.url||'/',origin);
+    if(url.pathname==='/api/llm/config')return json(res,200,req.method==='POST'?await llm.saveConfig(await readJson(req)):await llm.getConfig());
+    if(url.pathname==='/api/llm/analyze'){
+      if(req.method!=='POST')return json(res,405,{error:'POST required'});
+      const body=await readJson(req);
+      if(llmJobs.size>=20)for(const [id,job] of llmJobs)if(job.status!=='running'){llmJobs.delete(id);if(llmJobs.size<20)break;}
+      const id=randomUUID(),job={status:'running',startedAt:Date.now()};
+      llmJobs.set(id,job);
+      checkNetworkRoute().then(()=>llm.analyze(body.context)).then(
+        result=>Object.assign(job,{status:'done',result}),
+        error=>Object.assign(job,{status:'error',error:error instanceof Error?error.message:'AI 分析失败'}));
+      setTimeout(()=>llmJobs.delete(id),15*60000).unref();
+      return json(res,202,{id});
+    }
+    if(url.pathname==='/api/llm/job'){
+      const job=llmJobs.get(url.searchParams.get('id')||'');
+      return job?json(res,200,job):json(res,404,{error:'分析任务不存在或已过期。'});
+    }
     if(url.pathname==='/health')return json(res,200,{app:'trend-workbench',version:'VERSION_FROM_PACKAGE',buildId,pid:process.pid,activeWindows:windows.size,autoExit:true});
     if(url.pathname==='/session'){
       if(req.method!=='GET')return json(res,405,{error:'GET required'});
@@ -117,7 +148,7 @@ const server=http.createServer(async(req,res)=>{
     res.end(req.method==='HEAD'?undefined:await readFile(asset));
   }catch(error){
     if(error?.code==='ENOENT')return json(res,404,{error:'Not found'});
-    const status=error instanceof MarketError?error.status:502;
+    const status=error instanceof MarketError||error instanceof LlmError?error.status:502;
     json(res,status,{error:error instanceof Error?error.message:'本机服务暂时无法取得行情。'});
   }
 });

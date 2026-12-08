@@ -16,6 +16,11 @@
   --chart-segment-tint: #fcf4dc;
   --chart-support: #3b6c80;
   --chart-vwap: #6943a4;
+  --chart-ma5: #d99a00;
+  --chart-ma10: #1f6fd0;
+  --chart-ma20: #c8379a;
+  --chart-ma30: #1597a8;
+  --chart-ma60: #7a5b3a;
   --chart-macd-fast: #996016;
   --chart-macd-slow: #355e9b;
   --chart-cross-line: #4a6070;
@@ -129,3 +134,8 @@
 }
 .source-quote-line {display:flex; flex-wrap:wrap; align-items:baseline; gap:.25rem 1rem; padding:.35rem 1rem; color:var(--chart-ink); background:var(--chart-paper); font-size:.875rem; font-variant-numeric:tabular-nums;}
 .source-quote-line time {color:var(--chart-muted);}
+
+.trading-ohlc .ma-legend-break { flex-basis: 100%; height: 0; }
+.trading-ohlc .ma-legend-item { display: inline-flex; align-items: baseline; gap: 0; font-size: 12px; }
+.trading-ohlc .ma-legend-item i { display: inline-block; width: 10px; height: 2px; border-radius: 1px; margin-right: 4px; transform: translateY(-3px); }
+.trading-ohlc .ma-legend-item b { font-size: 12px; }
