@@ -13,3 +13,6 @@ __pycache__/
 .DS_Store
 vendor/
 signing-tools/
+
+# Local-only notes (may contain secrets)
+*.local.md

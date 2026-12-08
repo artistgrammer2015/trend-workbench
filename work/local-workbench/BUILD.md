@@ -21,6 +21,16 @@ python work/local-workbench/windows/package_windows.py --node-dir .build/node-wi
 python work/local-workbench/windows/verify_archive.py dist/Trend-Workbench-Windows-x64.zip
 ```
 
+### Windows 安装程序（.exe）
+
+在上面生成 ZIP 之后，用 NSIS 打成按用户安装的 `Setup.exe`（无需管理员权限，装到 `%LOCALAPPDATA%\Programs\TrendWorkbench`，创建桌面和开始菜单快捷方式，可在「设置 → 应用」卸载）。`makensis` 在 Windows、macOS（`brew install makensis`）和 Linux 上都能运行，因此 ZIP 和安装程序都可以在 Mac 上构建；`verify_archive.py` 仍需在 Windows 上运行。
+
+```sh
+python3 work/local-workbench/fetch_runtime.py win-x64 .build/node-win
+python3 work/local-workbench/windows/package_windows.py --node-dir .build/node-win --output dist/Trend-Workbench-Windows-x64.zip
+python3 work/local-workbench/windows/build_installer.py --zip dist/Trend-Workbench-Windows-x64.zip --output dist/Trend-Workbench-Windows-x64-Setup.exe
+```
+
 ## macOS（Apple 芯片）
 
 在 macOS 15 或更高版本的 Apple 芯片 Mac 上，使用 Xcode Command Line Tools 编译 AppKit 和 WebKit 窗口。以下命令使用 macOS 自带的 codesign 执行本地临时签名。该签名用于检验应用完整性，公开测试包未经 Apple 公证。
