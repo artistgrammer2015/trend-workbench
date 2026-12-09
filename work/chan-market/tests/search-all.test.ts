@@ -27,7 +27,7 @@ test('global search finds an unpreset A-share by Chinese name, pinyin and qualif
     if (url.pathname.includes('exchangeInfo')) return Response.json(cryptoDirectory);
     if (url.hostname.includes('yahoo')) return Response.json({quotes:[]});
     if (url.hostname==='smartbox.gtimg.cn') {
-      if (url.searchParams.get('t')==='us') return hints([]);
+      if (url.searchParams.get('t')==='us'||url.searchParams.get('t')==='hk') return hints([]);
       const q=url.searchParams.get('q')!;queries.push(q);
       return hints(['hk~03993~洛阳钼业~lymy~GP-HK', 'sh~600000~洛阳钼业相关名称~test~GP-A',luoyang,luoyang]);
     }

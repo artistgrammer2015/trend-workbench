@@ -153,7 +153,7 @@ function continuesCumulativeBar(previous:QuoteOhlcv,next:QuoteOhlcv) {
 
 function chartCandle(data:MarketData,native:Candle,end:number):Candle|undefined {
   const {interval}=data, market=data.instrument.market, last=data.candles.at(-1);
-  if(!last||market==='crypto')return;
+  if(!last||market==='crypto'||market==='kr'||market==='jp'||market==='hk')return;
   const endStamped=market==='cn'&&!calendar(interval)&&interval!=='4h';
   let stamp=endStamped?end:native.time;
   // Some equity calendar feeds label a period by its last trading day.
@@ -176,7 +176,7 @@ function chartCandle(data:MarketData,native:Candle,end:number):Candle|undefined 
 
 export function selectQuoteOverlay(data:MarketData, input:unknown, nowMs=Date.now()):QuoteOverlay|null {
   const {market,symbol,currency,id}=data.instrument;
-  if(market==='crypto'||id!==market+':'+symbol||!record(input)||input.market!==market||input.symbol!==symbol||input.currency!==currency)return null;
+  if(market==='crypto'||market==='kr'||market==='jp'||market==='hk'||id!==market+':'+symbol||!record(input)||input.market!==market||input.symbol!==symbol||input.currency!==currency)return null;
   const {time,price,venue,contract}=input;
   const signed=market==='commodity'&&symbol==='CL=F';
   if(!finite(price)||(!signed&&price<=0)||!finite(time)||!Number.isSafeInteger(time)||!finite(nowMs)

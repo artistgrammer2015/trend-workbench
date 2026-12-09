@@ -14,7 +14,7 @@ export interface FeedHealth {
 }
 export interface FeedHealthOptions {nowMs:number;lastSuccessAtMs?:number|null;error?:string|null;interval?:Interval}
 const spans:Record<Exclude<Interval,'1M'>,number>={'1m':60000,'5m':300000,'15m':900000,'30m':1800000,'1h':3600000,'4h':14400000,'1d':86400000,'1w':604800000};
-const knownFeed=/Binance|OKX|Kraken|Bitget|Bybit|Yahoo|Tencent|Sina|Eastmoney|腾讯|新浪|东方财富/i;
+const knownFeed=/Binance|OKX|Kraken|Bitget|Bybit|Yahoo|Naver|Tencent|Sina|Eastmoney|腾讯|新浪|东方财富/i;
 const fetchLimit=120000;
 function bucket(date:string,interval:Interval) {
   if(interval==='1M')return date.slice(0,7);
@@ -32,7 +32,7 @@ export function getFeedHealth(data:MarketData|null,options:FeedHealthOptions):Fe
   const bars=data?.candles.filter(c=>Number.isFinite(c.time)&&Number.isFinite(c.close)&&(data.instrument.market==='commodity'||c.close>0))||[];
   const last=bars.at(-1),lastBarTimeMs=last?last.time*1000:null;
   const market=data?.instrument.market,interval=options.interval||data?.interval||'1h';
-  const expectedDelayMs=market==='commodity'?COMMODITY_DELAY_SECONDS*1000:market==='crypto'?0:market==='cn'?120000:market==='us'?900000:null;
+  const expectedDelayMs=market==='commodity'?COMMODITY_DELAY_SECONDS*1000:market==='crypto'?0:market==='cn'?120000:market==='us'?900000:market==='kr'||market==='jp'||market==='hk'?1500000:null;
   const base={checkedAtMs:nowMs,lastSuccessAtMs,fetchedAtMs,quoteTimeMs:null,lastBarTimeMs,ageMs:lastBarTimeMs==null?null:Math.max(0,nowMs-lastBarTimeMs),expectedDelayMs};
   const result=(state:FeedHealthState,label:string,labelEn:string,detail:string,detailEn:string):FeedHealth=>({...base,state,allowSignals:state==='fresh'||state==='delayed',label,labelEn,detail,detailEn});
   if(options.error)return result('error','行情连接异常','Feed error',`最近一次获取失败：${options.error}；暂停新信号。`,'The latest fetch failed. New signals are paused until a successful, current response arrives.');
@@ -56,7 +56,7 @@ export function getFeedHealth(data:MarketData|null,options:FeedHealthOptions):Fe
       '当前交易日的常规时段未经核实，节假日可能提前收市。保留K线，暂停新提醒。','Regular hours are unverified for this trading date. Holiday hours can vary. New alerts are paused.');
   }
   let minute=0;
-  if(market==='cn'||market==='us') {
+  if(market==='cn'||market==='us'||market==='kr'||market==='jp'||market==='hk') {
     const clock=exchangeClock(nowMs/1000,market);minute=clock.minute;
     const session=equitySessionOn(market,clock.date);
     if(session.status==='unknown')return result('unknown','交易日历未覆盖','Session calendar unavailable',
@@ -89,8 +89,8 @@ export function getFeedHealth(data:MarketData|null,options:FeedHealthOptions):Fe
   const age=nowMs-lastBarTimeMs!;
   if(market==='commodity'&&lastDate!==nowDate)return result('stale','等待本期货交易日行情','Waiting for this futures session',
     '最新K线仍属于上一交易日，暂停新提醒。','The latest candle is from a previous trading date. New alerts are paused.');
-  if((market==='cn'||market==='us')&&lastDate!==nowDate) {
-    if(minute<570+delayedLag/60000)return {...result('delayed','开盘数据衔接中','Opening-session delay',
+  if((market==='cn'||market==='us'||market==='kr'||market==='jp'||market==='hk')&&lastDate!==nowDate) {
+    if(minute<(market==='kr'||market==='jp'?540:market==='hk'?570:570)+delayedLag/60000)return {...result('delayed','开盘数据衔接中','Opening-session delay',
       '仍是上一交易日K线，处于开盘容忍窗口；等待当前交易日数据前不应追报旧信号。',
       'The feed still contains the prior session during the opening grace window. Do not replay old signals while waiting for current-session bars.'),allowSignals:false};
     return result('unknown','缺少今日行情','No bars for this session','交易日历显示当前正在交易，尚未收到该标的今日K线。个股停牌或数据源缺失均有可能，暂停新信号。','The exchange is in session but this instrument has no bars today. A trading halt or missing feed data is possible. New alerts are paused.');

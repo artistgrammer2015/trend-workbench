@@ -14,12 +14,14 @@ import ForecastTitleText from './forecast-title-text';
 import { centerGeometry } from '@/lib/center-geometry';
 import { placePriceTags } from '@/lib/chart-level-layout';
 import { chartWindow, endAtTime } from '@/lib/chart-viewport';
+import { findGaps, visibleExtremes } from '@/lib/chart-gaps';
+import { dayStarts } from '@/lib/intraday';
 import { buildStrokeCenters, type StrokeCenter } from '@/lib/center-layers';
 import { analyze } from '@/lib/chan';
 import { translateAnalysis } from '@/lib/analysis-i18n';
 import type {CenterLayerMode} from './center-layer-selector';
 
-export interface Layers { strokes: boolean; segments: boolean; centers: boolean; signals: boolean; scenarios: boolean; fractals: boolean; setups: boolean; anchoredVwap?:boolean; movingAverages?:boolean }
+export interface Layers { strokes: boolean; segments: boolean; centers: boolean; signals: boolean; scenarios: boolean; fractals: boolean; setups: boolean; anchoredVwap?:boolean; movingAverages?:boolean; extremes?:boolean; gaps?:boolean; dayStarts?:boolean }
 export interface ChartHistoryPaging {
   status:'ready'|'loading'|'end'|'unsupported'|'error';
   onLoad:()=>void;
@@ -114,8 +116,11 @@ export default function TerminalChart({candles:loaded, liveBar, snapshotCandles=
   },[]);
   const unclear=forecast?forecast.direction==='neutral'||forecast.status!=='ready'||!dataFresh:isDirectionUnclear(currentAnalysis?.decision);
   const availablePlans=!forecast&&layers.setups&&!unclear?currentAnalysis?.tradePlans??[]:[];
-  const selectedPlan=availablePlans.find(p=>p.side===planSide)||availablePlans.find(p=>p.priority==='primary')||availablePlans[0];
-  const selectedForecast=forecast&&!unclear?forecast[planSide??(forecast.direction==='neutral'?'long':forecast.direction)]:null;
+  // Stocks open on the long side when a long setup exists; the user's own pick still wins.
+  const longReady=forecast?forecast.long.status==='ready':availablePlans.some(p=>p.side==='long');
+  const sideShown=planSide??((market==='cn'||market==='us'||market==='kr'||market==='jp'||market==='hk')&&longReady?'long':null);
+  const selectedPlan=availablePlans.find(p=>p.side===sideShown)||availablePlans.find(p=>p.priority==='primary')||availablePlans[0];
+  const selectedForecast=forecast&&!unclear?forecast[sideShown??(forecast.direction==='neutral'?'long':forecast.direction)]:null;
   const hasPlan=layers.setups&&(selectedForecast?.status==='ready'||!!selectedPlan);
   const laneWidth=hasPlan?Math.min(208,Math.round(usable*(W<640?.44:.30))):0;
   const count=Math.max(14,Math.round((usable-laneWidth)/(10*zoom))-4);
@@ -274,6 +279,22 @@ export default function TerminalChart({candles:loaded, liveBar, snapshotCandles=
     return {...level,rows,anchorY:y(level.price),height:(1+rows.length)*rowHeight+4};
   }),TOP+1,TOP+PH-1):[];
   const candleWidth=Math.max(1,Math.min(26,step*.73));
+  // Zoom aids: the visible range's high/low and its price gaps (red, independent of up/down colours).
+  const MARK='#e5383b',DAY_MARK='#7c5cd6';
+  const extremes=layers.extremes!==false?visibleExtremes(candles,start,end):null;
+  const gaps=layers.gaps!==false?findGaps(candles,start,end):[];
+  // Intraday charts: the first bar of each trading day gets a vertical marker. Labels thin out when days are narrow.
+  const intradayInterval=['1m','5m','15m','30m','1h','4h'].includes(interval);
+  const days=intradayInterval&&layers.dayStarts!==false?dayStarts(candles,start,end,market):[];
+  const dayPx=days.length>1?(x(days.at(-1)!.index)-x(days[0].index))/(days.length-1):Infinity;
+  const showDayLines=days.length>0&&dayPx>=10,dayLabelEvery=Math.max(1,Math.ceil(64/Math.max(1,dayPx)));
+  // A date tag sits at the top edge; skip it where the visible-high marker (arrow plus price) would be covered.
+  const highMark=extremes&&candles[extremes.high]?{x:x(extremes.high),y:y(candles[extremes.high].high)}:null;
+  const dayTagFree=(dx:number)=>!highMark||highMark.y-26>TOP+19||highMark.x+92<dx+2||highMark.x-92>dx+72;
+  const weekday=(date:string)=>t(['周日','周一','周二','周三','周四','周五','周六'][new Date(`${date}T00:00:00Z`).getUTCDay()],['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][new Date(`${date}T00:00:00Z`).getUTCDay()]);
+  // Label open gaps (newest first), skipping any label that would overlap one already placed.
+  const labelledGaps=new Set<number>();
+  {const placed:number[]=[];for(const g of [...gaps].reverse()){if(g.filledAt!==null||labelledGaps.size>=6)continue;const ly=y(g.high);if(placed.some(p=>Math.abs(p-ly)<14))continue;placed.push(ly);labelledGaps.add(g.index);}}
   const upColor='var(--chart-long)',downColor='var(--chart-short)';
   const tickCount=Math.max(1,Math.min(visible.length,Math.floor((plotEnd-LEFT)/(interval.endsWith('m')||interval.endsWith('h')?114:90))));
   const historyStatus=historyPaging?.status;
@@ -340,6 +361,11 @@ export default function TerminalChart({candles:loaded, liveBar, snapshotCandles=
       })}
       {Array.from({length:tickCount},(_,i)=>{const index=start+Math.floor(visible.length*i/tickCount);return <g key={i}><line x1={x(index)} x2={x(index)} y1={TOP} y2={H-28} stroke="var(--chart-grid)" strokeWidth=".7"/><text x={Math.max(48,x(index))} y={H-9} fill="var(--chart-muted)" fontSize="12" textAnchor="middle">{candles[index]?stamp(candles[index].time,false,interval,locale):''}</text></g>;})}
       {showScenarios&&conditionIndex>=0&&<g><line x1={x(conditionIndex+.5)} x2={x(conditionIndex+.5)} y1={TOP} y2={PH+TOP} stroke="var(--chart-cross-line)" strokeDasharray="4 5"/><text x={x(conditionIndex+2)} y={TOP+16} fill="var(--chart-muted)" fontSize="12">{t('推演路径','Projected path')}</text></g>}
+      {showDayLines&&<g data-testid="chart-day-starts">{days.map((d,k)=>{const dx=Math.round(x(d.index))+.5,label=(k%dayLabelEvery===0||k===days.length-1&&days.length<=dayLabelEvery)&&dayTagFree(dx);
+        return <g key={d.index}><line x1={dx} x2={dx} y1={TOP} y2={H-28} stroke={DAY_MARK} strokeWidth="1" strokeDasharray="5 3" opacity=".75"/>
+          {label&&<g><rect x={dx+2} y={TOP+2} width={70} height={17} rx={3} fill="var(--chart-paper)" stroke={DAY_MARK} strokeWidth=".8" opacity=".95"/>
+            <text x={dx+37} y={TOP+14.5} textAnchor="middle" fill={DAY_MARK} fontSize="11" fontWeight="600">{d.date.slice(5).replace('-','/')} {weekday(d.date)}</text></g>}
+        </g>;})}</g>}
       <g clipPath={`url(#${centerClipId})`} data-testid="chart-centers">
         {centerDrawings.map(({center:c,geometry:g,number,layer,key,code,upper,lower,description})=>{
           const color=layer==='stroke'?'var(--chart-pen)':'var(--chart-segment)';
@@ -357,6 +383,26 @@ export default function TerminalChart({candles:loaded, liveBar, snapshotCandles=
           <rect x={cx-candleWidth/2} y={y(Math.max(c.open,c.close))} width={candleWidth} height={Math.max(1.25,Math.abs(y(c.open)-y(c.close)))} fill={color}/>
         </g>;
       })}
+      {gaps.length>0&&<g data-testid="chart-gaps">{gaps.map(g=>{
+        const x1=x(g.index)-step/2,x2=g.filledAt===null?plotEnd:x(g.filledAt)+step/2,top=y(g.high),bottom=y(g.low);
+        const label=`${t('缺口','Gap')} ${priceText(g.high)} / ${priceText(g.low)}${g.filledAt===null?'':t(' 已回补',' filled')}`;
+        return <g key={g.index} data-testid="chart-gap" data-direction={g.direction}>
+          <title>{`${label}（${g.direction==='up'?t('向上缺口','gap up'):t('向下缺口','gap down')}）`}</title>
+          <rect x={x1} y={top} width={Math.max(1,x2-x1)} height={Math.max(1,bottom-top)} fill={MARK} fillOpacity={g.filledAt===null?'.14':'.07'}/>
+          <line x1={x1} x2={x2} y1={top} y2={top} stroke={MARK} strokeWidth={g.filledAt===null?1.5:1} strokeOpacity={g.filledAt===null?1:.55}/>
+          <line x1={x1} x2={x2} y1={bottom} y2={bottom} stroke={MARK} strokeWidth={g.filledAt===null?1.5:1} strokeOpacity={g.filledAt===null?1:.55}/>
+          {labelledGaps.has(g.index)&&<text x={Math.min(x2,plotEnd)-4} y={top-4} textAnchor="end" fill={MARK} fontSize="11" fontWeight="600" stroke="var(--chart-paper)" strokeWidth="3" paintOrder="stroke">{label}</text>}
+        </g>;
+      })}</g>}
+      {extremes&&visible.length>1&&<g data-testid="chart-extremes">{([['high',extremes.high],['low',extremes.low]] as const).map(([kind,index])=>{
+        const c=candles[index],cx=x(index),price=kind==='high'?c.high:c.low,py=y(price),dir=kind==='high'?-1:1;
+        const tip=py+dir*3,tail=py+dir*19,right=cx<plotEnd-110;
+        return <g key={kind} data-testid={`chart-extreme-${kind}`}>
+          <line x1={cx} x2={cx} y1={tail} y2={tip+dir*5} stroke={MARK} strokeWidth="2"/>
+          <path d={`M${cx},${tip} L${cx-5},${tip+dir*7} L${cx+5},${tip+dir*7} Z`} fill={MARK}/>
+          <text x={right?cx+7:cx-7} y={kind==='high'?tail+9:tail-2} textAnchor={right?'start':'end'} fill={MARK} fontSize="13" fontWeight="700" fontFamily="monospace" stroke="var(--chart-paper)" strokeWidth="3" paintOrder="stroke">{priceText(price)}</text>
+        </g>;
+      })}</g>}
       {layers.strokes&&analysis?.strokes.filter(s=>s.to.index>=start&&s.from.index<end).map((s,i)=><line key={i} x1={x(s.from.index)} x2={x(s.to.index)} y1={y(s.from.price)} y2={y(s.to.price)} stroke="var(--chart-pen)" strokeWidth="1.1" opacity=".72" strokeDasharray={s.confirmed?undefined:'4 4'}/>)}
       {layers.segments&&analysis?.segments.filter(s=>s.to.index>=start&&s.from.index<end).map((s,i)=><line key={i} x1={x(s.from.index)} x2={x(s.to.index)} y1={y(s.from.price)} y2={y(s.to.price)} stroke="var(--chart-segment)" strokeWidth="1.55" opacity=".86" strokeDasharray={s.confirmed?undefined:'5 4'}/>)}
       {layers.centers&&<g data-testid="chart-center-notes">{centerDrawings.map(({key,layer,code,upper,lower,description})=>{

@@ -22,11 +22,11 @@ function snapshot(market:SourceQuote['market'], interval:Interval, candles:Candl
 }
 function quote(data:MarketData,time:number,provider:string):SourceQuote {
   const market=data.instrument.market;
-  if(market==='crypto') throw new Error('unsupported fixture');
+  if(market==='crypto'||market==='kr'||market==='jp'||market==='hk') throw new Error('unsupported fixture');
   const bounds=quotePeriodBounds(market,data.interval,time);
   if(!bounds)throw new Error('test fixture outside of session');
   return {
-    market,symbol:data.instrument.symbol,currency:data.instrument.currency,venue:{cn:'XSHG',us:'US',commodity:'NYMEX'}[market],
+    market,symbol:data.instrument.symbol,currency:data.instrument.currency,venue:{cn:'XSHG',us:'US',kr:'XKRX',jp:'XTKS',commodity:'NYMEX'}[market],
     provider,price:prices.close,time,bar:{...prices,...bounds,interval:data.interval},
   };
 }

@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { dirname, resolve, relative, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MarketError, getCandles, getOlderHistory, getWorkbenchLiveQuote, getJournalMinutes, getSpotFlow, getBattleTape, searchInstruments, parseMarket, parseSearchMarket, parseInterval, normalizeSymbol, latestHistoryGap, resetMarketNetworkFailures } from './market-data.mjs';
+import { MarketError, getCandles, getOlderHistory, getWorkbenchLiveQuote, getJournalMinutes, getSpotFlow, getBattleTape, searchInstruments, parseMarket, parseSearchMarket, parseInterval, normalizeSymbol, latestHistoryGap, resetMarketNetworkFailures, getStockBond, getBreakingNews, createXFeedStore, XFeedConfigError } from './market-data.mjs';
 import { createNetworkRouteMonitor } from './network-bootstrap.mjs';
 import { createHistoryCache } from './history-cache.mjs';
 import { createLlmService, LlmError } from './llm.mjs';
@@ -38,6 +38,7 @@ const windows=new Set();
 const archive=createHistoryCache({getCandles,getOlderHistory,latestHistoryGap});
 const llm=createLlmService(process.env.TREND_WORKBENCH_LLM_CONFIG?{configPath:process.env.TREND_WORKBENCH_LLM_CONFIG}:{});
 const llmJobs=new Map();
+const xFeed=createXFeedStore();
 const LLM_BODY_LIMIT=256*1024;
 // Only the AI endpoints accept a body. A JSON content type cannot be sent by a
 // plain cross-site form, and the Host/Origin checks above still apply.
@@ -65,7 +66,7 @@ const server=http.createServer(async(req,res)=>{
   // using the desktop service and its locally configured data feeds.
   if(![`127.0.0.1:${port}`,`localhost:${port}`].includes(req.headers.host||''))return json(res,403,{error:'Local host only'});
   if(req.headers.origin&&![origin,`http://localhost:${port}`].includes(req.headers.origin))return json(res,403,{error:'Local origin only'});
-  const llmPost=req.method==='POST'&&['/api/llm/config','/api/llm/analyze'].includes((req.url||'').split('?')[0]);
+  const llmPost=req.method==='POST'&&['/api/llm/config','/api/llm/analyze','/api/x-feed/config'].includes((req.url||'').split('?')[0]);
   if(req.method!=='GET'&&req.method!=='HEAD'&&!llmPost)return json(res,405,{error:'Read-only endpoint'});
   try{
     const url=new URL(req.url||'/',origin);
@@ -108,6 +109,10 @@ const server=http.createServer(async(req,res)=>{
       try{return json(res,200,await marketRequest(()=>getBattleTape(url.searchParams)));}
       catch(error){if(error instanceof RangeError)throw new MarketError(error.message,400);throw error;}
     }
+    if(url.pathname==='/api/stock-bond')return json(res,200,await marketRequest(()=>getStockBond()));
+    if(url.pathname==='/api/x-feed/config')return json(res,200,req.method==='POST'?await xFeed.saveConfig(await readJson(req)):await xFeed.getConfig());
+    if(url.pathname==='/api/x-feed')return json(res,200,await xFeed.feed());
+    if(url.pathname==='/api/news')return json(res,200,await marketRequest(()=>getBreakingNews()));
     if(url.pathname==='/api/history')return json(res,200,await marketRequest(()=>archive.older(url.searchParams)));
     if(url.pathname==='/api/candles'||url.pathname==='/api/cached-candles'){
       const market=parseMarket(url.searchParams.get('market'));
@@ -148,7 +153,7 @@ const server=http.createServer(async(req,res)=>{
     res.end(req.method==='HEAD'?undefined:await readFile(asset));
   }catch(error){
     if(error?.code==='ENOENT')return json(res,404,{error:'Not found'});
-    const status=error instanceof MarketError||error instanceof LlmError?error.status:502;
+    const status=error instanceof MarketError||error instanceof LlmError||error instanceof XFeedConfigError?error.status:502;
     json(res,status,{error:error instanceof Error?error.message:'本机服务暂时无法取得行情。'});
   }
 });

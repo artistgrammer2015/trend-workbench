@@ -68,17 +68,19 @@ function adjustmentKind(value: string): string | null {
   if (/后复权|backward adjusted/i.test(value)) return 'backward';
   if (/前复权|forward adjusted/i.test(value)) return 'forward';
   if (/按调整后收盘价等比例调整OHLC/i.test(value)) return 'adjusted-close-ratio';
+  if (/수정주가|公司行动复权/i.test(value)) return 'corporate-action';
+  if (/按拆股调整/i.test(value)) return 'split-adjusted';
   if (/来源原始OHLC|未请求复权/i.test(value)) return 'unadjusted';
   return null;
 }
 
 // Missing exchange holidays can conservatively withhold an old observation;
 // they must never make a future completed candle available in a replay.
-function elapsedTradingMinutes(from: number, to: number, market: 'cn' | 'us'): number {
+function elapsedTradingMinutes(from: number, to: number, market: 'cn' | 'us' | 'kr' | 'jp' | 'hk'): number {
   const start = exchangeClock(from, market), end = exchangeClock(to, market);
   const a = Date.parse(`${start.date}T00:00:00Z`), b = Date.parse(`${end.date}T00:00:00Z`);
   if (b < a || b - a > 370 * 86400000) return Infinity;
-  const sessions = market === 'cn' ? [[570,690],[780,900]] : [[570,960]];
+  const sessions = market === 'cn' ? [[570,690],[780,900]] : market === 'kr' ? [[540,930]] : market === 'jp' ? [[540,690],[750,930]] : market === 'hk' ? [[570,720],[780,960]] : [[570,960]];
   let total = 0;
   for (let d = a; d <= b; d += 86400000) {
     const weekday = new Date(d).getUTCDay();

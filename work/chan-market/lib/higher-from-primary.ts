@@ -25,6 +25,8 @@ function adjustmentKind(value: string): string | null {
   if (/后复权|backward adjusted/i.test(value)) return 'backward';
   if (/前复权|forward adjusted/i.test(value)) return 'forward';
   if (/按调整后收盘价等比例调整OHLC/i.test(value)) return 'adjusted-close-ratio';
+  if (/수정주가|公司行动复权/i.test(value)) return 'corporate-action';
+  if (/按拆股调整/i.test(value)) return 'split-adjusted';
   if (/来源原始OHLC|未请求复权/i.test(value)) return 'unadjusted';
   return null;
 }

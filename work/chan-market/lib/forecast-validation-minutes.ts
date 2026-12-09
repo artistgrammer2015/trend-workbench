@@ -19,6 +19,8 @@ export function createMinuteExitResolver(primary:MarketData,minute?:MarketData) 
   return function resolve(parent:Candle,buy:boolean,stop:number,target:number):MinuteResult {
     const market=primary.instrument.market,interval=primary.interval;
     if(interval==='1m')return {resolution:'same-minute'};
+    // No archived Korean minute feed is wired for forecast validation yet.
+    if(market==='kr'||market==='jp'||market==='hk')return {resolution:'unsupported-period'};
     // Weekly and monthly equity bars require a historical holiday/half-day calendar.
     if(market!=='crypto'&&['1w','1M'].includes(interval))return {resolution:'unsupported-period'};
     if(!minute)return {resolution:'missing-minutes'};

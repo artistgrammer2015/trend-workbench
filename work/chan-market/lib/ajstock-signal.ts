@@ -82,7 +82,7 @@ export function evaluateAjSignal(daily:readonly Candle[],instrument:{market:Mark
   const {market,symbol,name}=instrument;
   const base={market,signalTime:null,passed:false,corePassed:false,checks:[] as AjCheck[],metrics:null,plan:null,
     unchecked:[] as string[],notes:[] as string[]};
-  if(market!=='cn'&&market!=='us')return {...base,status:'unsupported',notes:['AJStock 买入信号只适用于股票。']};
+  if(market!=='cn'&&market!=='us'&&market!=='kr'&&market!=='jp'&&market!=='hk')return {...base,status:'unsupported',notes:['AJStock 买入信号只适用于股票。']};
   const bars=daily.filter(c=>c.closed!==false);
   if(bars.length<AJ_RULES.maSlow+1)return {...base,status:'insufficient',signalTime:bars.at(-1)?.time??null,
     notes:[`已完成日线仅${bars.length}根，至少需要${AJ_RULES.minBars}根。`]};
@@ -139,7 +139,9 @@ export function evaluateAjSignal(daily:readonly Candle[],instrument:{market:Mark
   const passed=checks.every(c=>c.passed),corePassed=checks.filter(c=>c.core).every(c=>c.passed);
   const maxBuyPrice=last.close*(1+AJ_RULES.maxChasePct/100);
   const notes=['成交额按“成交量×收盘价”估算；工作台行情为不复权价格，AJStock 使用前复权，除权前后数值可能略有差异。'];
-  if(!cn)notes.push('美股不适用A股板块、涨跌停和成交额门槛，仅参考核心价量条件。');
+  const label=market==='us'?'美股':market==='kr'?'韩股':market==='hk'?'港股':'日股';
+  if(!cn)notes.push(`${label}不适用A股板块、涨跌停和成交额门槛，仅参考核心价量条件。`);
+  if(symbol.startsWith('^'))notes.push('当前标的为指数：AJStock 为个股规则，指数结果仅作趋势参考。');
   return {...base,status:'ready',signalTime:last.time,passed,corePassed,checks,metrics,
     plan:{signalClose:last.close,maxBuyPrice,hardStop:maxBuyPrice*(1-AJ_RULES.hardStopPct/100),ma20ExitBias:AJ_RULES.biasExitBelowPct},
     unchecked:cn?['财报披露窗口','除权除息窗口','退市/重大风险公告']:[],notes};

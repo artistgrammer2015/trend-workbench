@@ -28,3 +28,18 @@ test('detail names the compared bars in exchange time',()=>{
   assert.equal(barDate(d.priorTime,'us'),'12/04');
   assert.equal(barDate(Date.UTC(2026,11,7,16,0)/1000,'cn'),'12/08');
 });
+
+test('the selected row re-bases the daily change on the chart price by trading date', async () => {
+  const { rebaseDailyChange } = await import('../lib/daily-change.ts');
+  const sh = (d: string) => Date.parse(`${d}T09:30:00+08:00`) / 1000;
+  const daily = { value: 1, price: 101, time: sh('2026-12-09'), priorTime: sh('2026-12-08'), priorClose: 100 };
+  // Same session: compare with the prior close.
+  assert.deepEqual(rebaseDailyChange(daily, 102, '2026-12-09', 'cn'), { value: 2, price: 102, time: daily.time, priorTime: daily.priorTime, priorClose: 100 });
+  // A new session the daily feed has not caught up with: compare with the latest daily close.
+  const next = rebaseDailyChange(daily, 99.99, '2026-12-10', 'cn')!;
+  assert.equal(next.priorClose, 101);
+  assert.equal(Math.round(next.value * 100) / 100, -1);
+  // The chart is behind the daily feed: keep the daily figure.
+  assert.equal(rebaseDailyChange(daily, 50, '2026-12-08', 'cn'), null);
+  assert.equal(rebaseDailyChange({ ...daily, priorClose: 0 }, 50, '2026-12-09', 'cn'), null);
+});

@@ -5,11 +5,12 @@ import {commodityBarEnd,commodityClock,COMMODITY_DELAY_SECONDS} from './commodit
 const seconds: Record<Exclude<Interval, '1M'>, number> = {
   '1m':60, '5m':300, '15m':900, '30m':1800, '1h':3600, '4h':14400, '1d':86400, '1w':604800,
 };
-export function exchangeClock(time:number,market:'cn'|'us'|'commodity') {
+const NOMINAL_CLOSE={cn:900,us:960,kr:930,jp:930,hk:960} as const;
+export function exchangeClock(time:number,market:'cn'|'us'|'kr'|'jp'|'hk'|'commodity') {
   return market==='commodity'?commodityClock(time):equityExchangeClock(market,time);
 }
 /** Exchange-local wall clock to epoch, including New York DST at the target date. */
-function localEpoch(date:string,minute:number,market:'cn'|'us'):number {
+function localEpoch(date:string,minute:number,market:'cn'|'us'|'kr'|'jp'|'hk'):number {
   const wall=Date.parse(`${date}T00:00:00Z`)/1000+minute*60;
   let guess=wall;
   for(let i=0;i<3;i++) {
@@ -26,6 +27,9 @@ export function higherInterval(market:Market,interval:Interval):Interval|null {
   // A-share 4H is already the entire trading day; never count 4H and 1D as two confirmations.
   if(market==='cn'&&interval==='1h')return '1d';
   if(market==='cn'&&interval==='4h')return '1w';
+  // Korean listings have no 4H series.
+  if((market==='kr'||market==='jp'||market==='hk')&&interval==='30m')return '1h';
+  if((market==='kr'||market==='jp'||market==='hk')&&interval==='1h')return '1d';
   return next[interval];
 }
 
@@ -42,7 +46,7 @@ export function candleAvailableAt(candle:Pick<Candle,'time'>,market:Market,inter
     const d=new Date(candle.time*1000);
     return Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,1)/1000;
   }
-  const c=exchangeClock(candle.time,market),delay=market==='cn'?120:900;
+  const c=exchangeClock(candle.time,market),delay=market==='cn'?120:market==='kr'||market==='jp'||market==='hk'?1200:900;
   const day=new Date(`${c.date}T00:00:00Z`);
   if(interval==='1M') {
     day.setUTCMonth(day.getUTCMonth()+1,1);
@@ -52,9 +56,9 @@ export function candleAvailableAt(candle:Pick<Candle,'time'>,market:Market,inter
     const last=equityWeekLastSession(market,c.date);
     if(last)return localEpoch(last.date,last.end,market)+delay;
     day.setUTCDate(day.getUTCDate()+(5-day.getUTCDay()+7)%7);
-    return localEpoch(day.toISOString().slice(0,10),market==='cn'?900:960,market)+delay;
+    return localEpoch(day.toISOString().slice(0,10),NOMINAL_CLOSE[market],market)+delay;
   }
-  const close=equitySessionOn(market,c.date).segments.at(-1)?.end??(market==='cn'?900:960);
+  const close=equitySessionOn(market,c.date).segments.at(-1)?.end??NOMINAL_CLOSE[market];
   if(interval==='1d')return localEpoch(c.date,close,market)+delay;
   if(interval==='4h')return localEpoch(c.date,market==='us'&&c.minute<810?Math.min(810,close):close,market)+delay;
   if(market==='cn'||/东方财富|Eastmoney|周期结束/i.test(source))return candle.time+delay;

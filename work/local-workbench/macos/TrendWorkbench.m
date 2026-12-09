@@ -344,6 +344,14 @@ static NSString *const mapContentRules = @"[{\"trigger\":{\"url-filter\":\"^http
     return nil;
 }
 
+// The 大V动态 panel links to posts and profiles: https://x.com/<handle> or https://x.com/<handle>/status/<digits>, nothing else.
+- (BOOL)isXPostURL:(NSURL *)url {
+    if (![url.scheme isEqualToString:@"https"] || ![url.host isEqualToString:@"x.com"] || url.port || url.user || url.password || url.query || url.fragment) return NO;
+    NSRegularExpression *pattern = [NSRegularExpression regularExpressionWithPattern:@"^/[A-Za-z0-9_]{1,15}(/status/[0-9]{1,25})?$" options:0 error:nil];
+    NSString *path = url.path ?: @"";
+    return [pattern numberOfMatchesInString:path options:0 range:NSMakeRange(0, path.length)] == 1;
+}
+
 - (void)webView:(WKWebView *)webView decidePolicyForNavigationAction:(WKNavigationAction *)action
     decisionHandler:(void (^)(WKNavigationActionPolicy))decision {
     NSURL *url = action.request.URL;
@@ -367,8 +375,8 @@ static NSString *const mapContentRules = @"[{\"trigger\":{\"url-filter\":\"^http
             return;
         }
         // Only these exact external pages may open, in the default browser.
-        NSArray<NSString *> *external = @[@"https://x.com/bigbillge", @"https://t.me/craw2022"];
-        if (action.navigationType == WKNavigationTypeLinkActivated && [external containsObject:url.absoluteString]) {
+        NSArray<NSString *> *external = @[@"https://x.com/bigbillge", @"https://t.me/craw2022", @"https://www.itiger.com/hans/news/breaking"];
+        if (action.navigationType == WKNavigationTypeLinkActivated && ([external containsObject:url.absoluteString] || [self isXPostURL:url])) {
             [NSWorkspace.sharedWorkspace openURL:url];
         }
     }

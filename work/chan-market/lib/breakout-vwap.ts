@@ -7,7 +7,7 @@ import type {Candle,Interval,Market} from './market-types.ts';
 
 const dayMs=86400000;
 const minutes={'1m':1,'5m':5,'15m':15,'30m':30,'1h':60} as const;
-type EquityMarket='cn'|'us';
+type EquityMarket='cn'|'us'|'kr'|'jp'|'hk';
 type Breakout=NonNullable<ReturnType<typeof priorCenterCrossing>>;
 export type VwapResult=
   |{status:'ready';anchor:number;crossing:Breakout;points:{index:number;value:number}[]}

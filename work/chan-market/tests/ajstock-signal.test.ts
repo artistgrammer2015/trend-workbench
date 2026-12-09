@@ -70,3 +70,13 @@ test('an unfinished daily bar is not used as the signal bar',()=>{
   const s=evaluateAjSignal(bars,cnStock);
   assert.equal(s.signalTime,bars.at(-2)!.time);
 });
+
+test('Korean and Japanese stocks use the core price/volume rules; indices are flagged',()=>{
+  for(const ins of [{market:'kr' as const,symbol:'000660.KS',name:'SK海力士'},{market:'jp' as const,symbol:'7203.T',name:'丰田汽车'}]){
+    const s=evaluateAjSignal(breakout(),ins);
+    assert.equal(s.status,'ready');
+    assert.ok(!s.checks.some(c=>c.key==='limitUp'||c.key==='board'));
+    assert.ok(s.notes.some(n=>n.includes(ins.market==='kr'?'韩股':'日股')));
+  }
+  assert.ok(evaluateAjSignal(breakout(),{market:'kr',symbol:'^KS11',name:'KOSPI'}).notes.some(n=>n.includes('指数')));
+});

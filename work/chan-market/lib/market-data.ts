@@ -1,4 +1,4 @@
-import type { Candle, Instrument, Interval, Market, MarketData } from './market-types';
+import type { Candle, EquityMarket, Instrument, Interval, Market, MarketData } from './market-types';
 import { getCryptoCandles, getCryptoHistory, searchCrypto, CryptoDataError } from './crypto-sources.ts';
 import { HistoryBoundary,loadYahooHistory,yahooHistoryWindow,type YahooHistoryWindow } from './history-window.ts';
 export { resetMarketNetworkFailures } from './crypto-sources.ts';
@@ -6,6 +6,9 @@ export { getSpotFlow } from './spot-flow.ts';
 export { getBattleTape } from './battle-tape.ts';
 export { latestHistoryGap } from './history-gaps.ts';
 export { getJournalMinutes } from './journal-minute-feed.ts';
+export { getStockBond } from './stock-bond.ts';
+export { getBreakingNews } from './breaking-news.ts';
+export { createXFeedStore, XFeedConfigError } from './x-feed-store.ts';
 import { aggregateEquityFourHour } from './equity-four-hour.ts';
 import { equityExchangeClock, equitySessionOn } from './equity-calendar.ts';
 import { candleAvailableAt } from './timeframe-context.ts';
@@ -16,6 +19,9 @@ import { getCommodityCandles } from './commodity-data.ts';
 import { commoditySessionOpen } from './commodity-session.ts';
 import { getChinaLiveQuote } from './cn-live-quote.ts';
 import { getLicensedLiveQuote } from './licensed-live-quote.ts';
+import { getKrCandles, krInstrument, krPopular, normalizeKrSymbol, searchKr } from './kr-data.ts';
+import { getJpCandles, jpInstrument, jpPopular, normalizeJpSymbol, searchJp } from './jp-data.ts';
+import { getHkCandles, hkInstrument, hkPopular, normalizeHkSymbol, searchHk } from './hk-data.ts';
 
 /** Read-only market data for the selected instrument. */
 export class MarketError extends Error {
@@ -28,6 +34,10 @@ export const AVAILABLE_INTERVALS: Record<Market, Interval[]> = {
   crypto: ALL_INTERVALS,
   us: ALL_INTERVALS,
   cn: ALL_INTERVALS,
+  // Korean intraday comes from Yahoo only; 4H aggregation is not offered.
+  kr: ['1m', '5m', '15m', '30m', '1h', '1d', '1w', '1M'],
+  jp: ['1m', '5m', '15m', '30m', '1h', '1d', '1w', '1M'],
+  hk: ['1m', '5m', '15m', '30m', '1h', '1d', '1w', '1M'],
   commodity: ALL_INTERVALS,
 };
 const MINUTES: Record<Exclude<Interval, '1M'>, number> = { '1m': 1, '5m': 5, '15m': 15, '30m': 30, '1h': 60, '4h': 240, '1d': 1440, '1w': 10080 };
@@ -71,15 +81,23 @@ async function json<T>(url: string): Promise<T> {
 function instrument(market: Market, symbol: string, name: string, exchange: string, currency: string): Instrument {
   return { id: `${market}:${symbol}`, market, symbol, name, exchange, currency };
 }
-const popularRows: Record<Exclude<Market,'commodity'>, [string, string, string, string][]> = {
+const popularRows: Record<Exclude<Market,'commodity'|'kr'|'jp'|'hk'>, [string, string, string, string][]> = {
   crypto: [['BTCUSDT','比特币 Bitcoin','Binance','USDT'],['ETHUSDT','以太坊 Ethereum','Binance','USDT'],['SOLUSDT','Solana','Binance','USDT'],['BNBUSDT','BNB','Binance','USDT'],['XRPUSDT','XRP','Binance','USDT'],['DOGEUSDT','Dogecoin','Binance','USDT'],['ADAUSDT','Cardano','Binance','USDT'],['AVAXUSDT','Avalanche','Binance','USDT'],['LINKUSDT','Chainlink','Binance','USDT'],['SUIUSDT','Sui','Binance','USDT'],['LTCUSDT','Litecoin','Binance','USDT'],['DOTUSDT','Polkadot','Binance','USDT']],
-  us: [['AAPL','苹果 Apple','NASDAQ','USD'],['MSFT','微软 Microsoft','NASDAQ','USD'],['NVDA','英伟达 NVIDIA','NASDAQ','USD'],['TSLA','特斯拉 Tesla','NASDAQ','USD'],['AMZN','亚马逊 Amazon','NASDAQ','USD'],['GOOGL','谷歌 Alphabet','NASDAQ','USD'],['META','Meta Platforms','NASDAQ','USD'],['AMD','AMD','NASDAQ','USD'],['COIN','Coinbase','NASDAQ','USD'],['MSTR','Strategy','NASDAQ','USD'],['SPY','标普500 ETF','NYSE Arca','USD'],['QQQ','纳斯达克100 ETF','NASDAQ','USD']],
-  cn: [['600519.SH','贵州茅台 guizhoumaotai gzmt','上交所','CNY'],['300750.SZ','宁德时代 ningdeshidai ndsd','深交所','CNY'],['002594.SZ','比亚迪 biyadi byd','深交所','CNY'],['000001.SZ','平安银行 pinganyinhang payh','深交所','CNY'],['600036.SH','招商银行 zhaoshangyinhang zsyh','上交所','CNY'],['601318.SH','中国平安 zhongguopingan zgpa','上交所','CNY'],['600900.SH','长江电力 changjiangdianli cjdl','上交所','CNY'],['000858.SZ','五粮液 wuliangye wly','深交所','CNY'],['000333.SZ','美的集团 meidijituan mdjt','深交所','CNY'],['688981.SH','中芯国际 zhongxinguoji zxgj','上交所','CNY'],['300059.SZ','东方财富 dongfangcaifu dfcf','深交所','CNY'],['920599.BJ','同力股份 tongligufen tlgf','北交所','CNY']],
+  us: [['^IXIC','纳斯达克综合指数','NASDAQ指数','USD'],['^NDX','纳斯达克100指数','NASDAQ指数','USD'],['^GSPC','标普500指数','S&P指数','USD'],['^DJI','道琼斯工业指数','道琼斯指数','USD'],['^VIX','VIX恐慌指数','Cboe指数','USD'],['QQQ','纳斯达克100 ETF','NASDAQ','USD'],['VOO','标普500 ETF(先锋)','NYSE Arca','USD'],['SOXX','费城半导体 ETF','NASDAQ','USD'],['AAPL','苹果 Apple','NASDAQ','USD'],['MSFT','微软 Microsoft','NASDAQ','USD'],['NVDA','英伟达 NVIDIA','NASDAQ','USD'],['TSLA','特斯拉 Tesla','NASDAQ','USD'],['AMZN','亚马逊 Amazon','NASDAQ','USD'],['GOOGL','谷歌 Alphabet','NASDAQ','USD'],['META','Meta Platforms','NASDAQ','USD'],['AMD','AMD','NASDAQ','USD'],['COIN','Coinbase','NASDAQ','USD'],['MSTR','Strategy','NASDAQ','USD'],['SPY','标普500 ETF','NYSE Arca','USD']],
+  cn: [['000001.SH','上证指数 沪指 上证综指 shangzhengzhishu szzs','上交所','CNY'],['399001.SZ','深证成指 深指 深成指 shenzhengchengzhi szcz','深交所','CNY'],['399006.SZ','创业板指 创业板指数 chuangyebanzhi cybz','深交所','CNY'],['000688.SH','科创50 科创板指数 科创板 kechuang50 kc50','上交所','CNY'],['000300.SH','沪深300 沪深300指数 hushen300 hs300','上交所','CNY'],['600519.SH','贵州茅台 guizhoumaotai gzmt','上交所','CNY'],['300750.SZ','宁德时代 ningdeshidai ndsd','深交所','CNY'],['002594.SZ','比亚迪 biyadi byd','深交所','CNY'],['000001.SZ','平安银行 pinganyinhang payh','深交所','CNY'],['600036.SH','招商银行 zhaoshangyinhang zsyh','上交所','CNY'],['601318.SH','中国平安 zhongguopingan zgpa','上交所','CNY'],['600900.SH','长江电力 changjiangdianli cjdl','上交所','CNY'],['000858.SZ','五粮液 wuliangye wly','深交所','CNY'],['000333.SZ','美的集团 meidijituan mdjt','深交所','CNY'],['688981.SH','中芯国际 zhongxinguoji zxgj','上交所','CNY'],['300059.SZ','东方财富 dongfangcaifu dfcf','深交所','CNY'],['920599.BJ','同力股份 tongligufen tlgf','北交所','CNY']],
+};
+/** Extra search words for preset indices and ETFs (not shown as the display name). */
+const POPULAR_ALIASES: Record<string, string> = {
+  '^IXIC': 'nasdaq composite ixic 纳指 纳斯达克', '^NDX': 'nasdaq100 ndx 纳指100 纳斯达克', '^GSPC': 'sp500 s&p500 spx inx gspc 标普',
+  '^DJI': 'dow jones dji 道指 道琼斯', '^VIX': 'vix 恐慌指数 波动率', QQQ: 'nasdaq100 纳指', VOO: 'vanguard sp500 标普', SOXX: 'semiconductor sox 半导体 费半',
 };
 function popular(market: Market, q: string): Instrument[] {
   if (market === 'commodity') return searchCommodities(q);
-  const key = q.toLowerCase().replace(/[\s/]/g, '');
-  return popularRows[market].filter(row => !key || row.slice(0,2).join('').toLowerCase().replace(/\s/g, '').includes(key)).map(row => instrument(market, row[0], market === 'cn' ? row[1].split(' ')[0] : row[1], row[2], row[3]));
+  if (market === 'kr') return krPopular(q);
+  if (market === 'jp') return jpPopular(q);
+  if (market === 'hk') return hkPopular(q);
+  const key = q.toLowerCase().replace(/[\s/.^]/g, '');
+  return popularRows[market].filter(row => !key || (row.slice(0,2).join('') + (POPULAR_ALIASES[row[0]] ?? '')).toLowerCase().replace(/[\s.^]/g, '').includes(key)).map(row => instrument(market, row[0], market === 'cn' ? row[1].split(' ')[0] : row[1], row[2], row[3]));
 }
 function unique(rows: Instrument[]): Instrument[] {
   const found = new Map<string, Instrument>();
@@ -88,13 +106,13 @@ function unique(rows: Instrument[]): Instrument[] {
 }
 export type SearchMarket = Market | 'all';
 interface SearchResult { results: Instrument[]; warning?: string }
-const SEARCH_MARKETS: Market[] = ['crypto', 'commodity', 'us', 'cn'];
-const MARKET_NAMES: Record<Market, string> = { crypto: '加密货币', commodity:'大宗商品', us: '美股', cn: 'A股' };
+const SEARCH_MARKETS: Market[] = ['crypto', 'commodity', 'us', 'cn', 'hk', 'kr', 'jp'];
+const MARKET_NAMES: Record<Market, string> = { crypto: '加密货币', commodity:'大宗商品', us: '美股', cn: 'A股', kr: '韩股', jp: '日股', hk: '港股' };
 export function parseSearchMarket(value: string | null): SearchMarket {
   return !value || value === 'all' ? 'all' : parseMarket(value);
 }
 export function parseMarket(value: string | null): Market {
-  if (value === 'crypto' || value === 'us' || value === 'cn' || value === 'commodity') return value;
+  if (value === 'crypto' || value === 'us' || value === 'cn' || value === 'kr' || value === 'jp' || value === 'hk' || value === 'commodity') return value;
   throw new MarketError('请选择有效的市场。', 400);
 }
 export function parseInterval(value: string | null, market: Market): Interval {
@@ -102,6 +120,9 @@ export function parseInterval(value: string | null, market: Market): Interval {
   if (!AVAILABLE_INTERVALS[market].includes(value as Interval)) throw new MarketError('该市场不提供所选K线周期。', 422);
   return value as Interval;
 }
+const US_INDEX_ALIASES: Record<string, string> = {
+  '.IXIC': '^IXIC', IXIC: '^IXIC', '.NDX': '^NDX', '.INX': '^GSPC', '.SPX': '^GSPC', SPX: '^GSPC', GSPC: '^GSPC', '.DJI': '^DJI', '.VIX': '^VIX', VIX: '^VIX',
+};
 export function normalizeSymbol(market: Market, input: string): string {
   const value = input.trim().toUpperCase();
   if (market === 'commodity') {
@@ -109,12 +130,17 @@ export function normalizeSymbol(market: Market, input: string): string {
     if (!contract) throw new MarketError('请选择黄金、白银或WTI原油期货。',400);
     return contract.symbol;
   }
+  if (market === 'kr') return normalizeKrSymbol(value);
+  if (market === 'jp') return normalizeJpSymbol(value);
+  if (market === 'hk') return normalizeHkSymbol(value);
   if (market === 'crypto') {
     const symbol = value.replace(/\//g, '');
     if (!/^[A-Z0-9]{4,30}$/.test(symbol)) throw new MarketError('请输入有效的现货交易对，例如 BTCUSDT。', 400);
     return symbol;
   }
   if (market === 'us') {
+    const index = US_INDEX_ALIASES[value];
+    if (index) return index;
     if (!/^[A-Z^][A-Z0-9.^-]{0,19}$/.test(value) || /\.(SS|SZ|HK|L|TO|AX|DE|PA|T)$/.test(value)) throw new MarketError('请输入美股代码，例如 AAPL、BRK-B。', 400);
     return value.replace(/\./g, '-');
   }
@@ -148,6 +174,8 @@ export async function getWorkbenchLiveQuote(params:URLSearchParams) {
   }
   const identity={market,symbol,interval};
   if(!open)return {...identity,status:'closed'};
+  // No verified Korean tick feed yet: the chart refreshes from closed-bar history.
+  if(market==='kr'||market==='jp'||market==='hk')return {...identity,status:'unconfigured'};
   const key=JSON.stringify(['live-quote',market,symbol,interval,source,adjustment,contract]);
   return cached(key,3000,async()=>{
     if(market==='cn'){
@@ -170,6 +198,7 @@ export async function getOlderHistory(params:URLSearchParams) {
   if(!Number.isSafeInteger(before)||before<=0||before>now+86400||!Number.isInteger(limit)||limit<1||limit>1000||
     !source||source.length>200||!adjustment||adjustment.length>200)throw new MarketError('历史K线游标、来源或数量无效。',400);
   const response=(status:'more'|'end'|'unsupported',candles:Candle[]=[])=>({market,symbol,interval,source,adjustment,...(contract&&{contract}),status,candles});
+  if(market==='kr'||market==='jp'||market==='hk')return response('unsupported');
   if(market==='crypto'){
     try{
       const page=await getCryptoHistory(symbol,interval,limit,before,source,adjustment);
@@ -256,7 +285,7 @@ async function usHints(q: string) {
   return cached(`tencent-us:${q.toUpperCase()}`, 30*60000, async () => (await tencentHints(q.replace(/-/g,'.'),'us')).map(usHint).filter((x): x is NonNullable<typeof x> => !!x));
 }
 /** Calendar bars close conservatively. Monthly bars are confirmed only after local month-end. */
-export function stockBarClosed(time: number, interval: Interval, market: 'cn' | 'us', now = Date.now() / 1000, sessionEnd?: number): boolean {
+export function stockBarClosed(time: number, interval: Interval, market: EquityMarket, now = Date.now() / 1000, sessionEnd?: number): boolean {
   if (!Number.isFinite(time) || !Number.isFinite(now)) return false;
   let available=candleAvailableAt({time},market,interval);
   if(market==='us'&&!isCalendarBar(interval)&&sessionEnd&&sessionEnd>time&&
@@ -266,14 +295,22 @@ export function stockBarClosed(time: number, interval: Interval, market: 'cn' | 
   return now>=available;
 }
 
+/** A preset index/ETF matched by one of its search aliases (e.g. 科创板 → 科创50, 道指 → ^DJI). */
+function presetAliasHit(row: Instrument, key: string): boolean {
+  if (!key || (row.market !== 'cn' && row.market !== 'us')) return false;
+  const preset = popularRows[row.market].find(r => r[0] === row.symbol);
+  return !!preset && (preset[1] + (POPULAR_ALIASES[preset[0]] ?? '')).toLowerCase().replace(/[\s.^]/g, '').includes(key.replace(/[.^]/g, ''));
+}
 function searchRank(row: Instrument, query: string): number {
   const key = query.toLowerCase().replace(/[\s/]/g, '');
   const symbol = row.symbol.toLowerCase(), name = row.name.toLowerCase();
   if (row.name.startsWith('代码查询 ')) return -1;
-  if (symbol === key || row.market === 'cn' && symbol.split('.')[0] === key) return 100;
+  if (symbol === key || symbol.replace(/^\^/, '') === key.replace(/^[.^]/, '') || (row.market === 'cn' || row.market === 'kr' || row.market === 'jp') && symbol.split('.')[0] === key) return 100;
+  if (row.market === 'hk' && /^\d{1,5}$/.test(key) && symbol === String(Number(key)).padStart(4, '0') + '.hk') return 100;
   if (row.market === 'cn') {
     try { if (normalizeSymbol('cn', query) === row.symbol) return 100; } catch { /* A name or pinyin query. */ }
   }
+  if (presetAliasHit(row, key)) return 95;
   if (name.replace(/\s/g, '') === key || name.split(/\s+/).includes(key)) return 90;
   if (row.market === 'crypto' && symbol === key + row.currency.toLowerCase()) return 85;
   if (symbol.startsWith(key) || name.startsWith(key)) return 70;
@@ -325,6 +362,32 @@ async function searchSingleMarket(market: Market, query: string): Promise<Search
       if (market === 'crypto') {
         return {results:await searchCrypto(q)};
       }
+      if (market === 'jp') {
+        // Yahoo search rejects kana/kanji; Chinese and Japanese names come from the local list.
+        if (/[^\x00-\x7F]/.test(q)) return { results: local };
+        let direct: string | undefined;
+        try { direct = /^\d/.test(q) ? normalizeJpSymbol(q) : undefined; } catch { /* A name query. */ }
+        const rows = await searchJp(direct ? direct.slice(0,-2) : q);
+        if (direct && !rows.some(r => r.symbol === direct)) rows.push(jpInstrument(direct,`代码查询 ${direct.slice(0,-2)}`));
+        return { results: unique([...local,...rows]) };
+      }
+      if (market === 'hk') {
+        let direct: string | undefined;
+        try { direct = /^\d/.test(q) ? normalizeHkSymbol(q) : undefined; } catch { /* A name query. */ }
+        const named = new Map(hkPopular('').map(i => [i.id, i]));
+        const rows = (await searchHk(direct ? direct.slice(0,-3).padStart(5,'0') : q)).map(r => named.get(r.id) ?? r);
+        if (direct && !rows.some(r => r.symbol === direct)) rows.push(hkInstrument(direct,`代码查询 ${direct.slice(0,-3)}`));
+        return { results: unique([...local,...rows]) };
+      }
+      if (market === 'kr') {
+        // Show the Chinese display name for well-known listings; Naver supplies Korean names.
+        const named = new Map(krPopular('').map(i => [i.id, i]));
+        const rows = (await searchKr(q)).map(r => named.get(r.id) ?? r);
+        let direct: string | undefined;
+        try { direct = /^\d/.test(q) ? normalizeKrSymbol(q) : undefined; } catch { /* A name query. */ }
+        if (direct && !rows.some(r => r.symbol.slice(0,6) === direct!.slice(0,6))) rows.push(krInstrument(direct,`代码查询 ${direct.slice(0,6)}`,'待行情源确认'));
+        return { results: unique([...rows,...local]) };
+      }
       if (market === 'us') {
         const key = local[0]?.symbol && /[^\x00-\x7F]/.test(q) ? local[0].symbol : q;
         try {
@@ -332,11 +395,11 @@ async function searchSingleMarket(market: Market, query: string): Promise<Search
           const data = await json<YahooSearch>(`https://query1.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(key)}&quotesCount=20&newsCount=0&enableFuzzyQuery=false`);
           if (!Array.isArray(data.quotes)) throw new MarketError('美股搜索暂不可用。');
           const rows = data.quotes.filter(x => US_EXCHANGES.has(x.exchange) && ['EQUITY','ETF','INDEX'].includes(x.quoteType)).map(x => instrument('us',normalizeSymbol('us',x.symbol),x.shortname || x.longname || x.symbol,x.exchDisp || x.exchange,'USD'));
-          return { results: unique([...rows,...local]) };
+          return { results: unique([...local,...rows]) };
         } catch {
           if (yahooSearchUnavailableUntil<=Date.now()) yahooSearchUnavailableUntil=Date.now()+5*60000;
           const rows = (await usHints(key)).map(x=>instrument('us',x.symbol,x.name,x.exchange,'USD'));
-          return {results:unique([...rows,...local]),warning:'Yahoo搜索暂不可用，已切换腾讯美股搜索；支持范围取决于备用源收录。'};
+          return {results:unique([...local,...rows]),warning:'Yahoo搜索暂不可用，已切换腾讯美股搜索；支持范围取决于备用源收录。'};
         }
       }
       const directCode = /^(?:(SH|SZ|BJ))?\d{6}(?:\.(SH|SZ|BJ|SS))?$/i.test(q) ? normalizeSymbol('cn',q) : undefined;
@@ -346,12 +409,15 @@ async function searchSingleMarket(market: Market, query: string): Promise<Search
         const symbol = directCode;
         if (!rows.some(r=>r.symbol===symbol)) rows.push(instrument('cn',symbol,`代码查询 ${symbol.slice(0,6)}`,symbol.endsWith('SH')?'上交所':symbol.endsWith('BJ')?'北交所':'深交所','CNY'));
       }
-      return { results: unique([...rows,...local]) };
+      return { results: unique([...local,...rows]) };
     });
   } catch {
     const results = [...local];
     try {
       if (market === 'cn' && /\d{6}/.test(q)) { const symbol = normalizeSymbol(market,q); results.push(instrument(market,symbol,`代码查询 ${symbol}`,symbol.endsWith('SH')?'上交所':symbol.endsWith('BJ')?'北交所':'深交所','CNY')); }
+      if (market === 'jp' && /^\d/.test(q)) { const symbol = normalizeSymbol(market,q); results.push(jpInstrument(symbol,`代码查询 ${symbol.slice(0,-2)}`)); }
+      if (market === 'hk' && /^\d/.test(q)) { const symbol = normalizeSymbol(market,q); results.push(hkInstrument(symbol,`代码查询 ${symbol.slice(0,-3)}`)); }
+      if (market === 'kr' && /^\d/.test(q)) { const symbol = normalizeSymbol(market,q); results.push(krInstrument(symbol,`代码查询 ${symbol.slice(0,6)}`,'待行情源确认')); }
       if (market === 'us' && /^[A-Za-z^][A-Za-z0-9.^-]{0,19}$/.test(q)) { const symbol = normalizeSymbol(market,q); results.push(instrument(market,symbol,`代码查询 ${symbol}`,'待行情源确认','USD')); }
     } catch { /* Invalid direct symbol is not exposed. */ }
     return { results: unique(results), warning: '在线搜索暂时不可用；仅显示匹配的常用标的或待行情核验的代码。' };
@@ -370,6 +436,9 @@ export async function getCandles(market: Market, rawSymbol: string, interval: In
   return cached(`candles:${market}:${symbol}:${interval}:${limit}`, ttl, async () => {
     const data = market === 'crypto' ? await cryptoCandles(symbol,interval,limit)
       : market === 'commodity' ? await getCommodityCandles(symbol,interval,limit)
+      : market === 'kr' ? await getKrCandles(symbol,interval,limit)
+      : market === 'jp' ? await getJpCandles(symbol,interval,limit)
+      : market === 'hk' ? await getHkCandles(symbol,interval,limit)
       : interval === '4h' ? await equityFourHourCandles(market,symbol,limit)
       : market === 'us' ? await usCandles(symbol,interval,limit)
       : await cnCandles(symbol,interval,limit);
@@ -488,7 +557,8 @@ async function yahooCandles(symbol: string, interval: Interval, limit: number, h
   if (!result || data.chart?.error) throw new MarketError('未找到该美股标的或该周期暂无数据。',404);
   const meta = result.meta || {};
   if(history&&(meta as {symbol?:string}).symbol!==symbol)throw new MarketError('历史行情标的与当前图表不一致。');
-  if (meta.exchangeTimezoneName && meta.exchangeTimezoneName !== 'America/New_York') throw new MarketError('该代码不属于美股市场，请重新选择。',422);
+  // Cboe indices (^VIX) report Chicago time; bars are still filtered to the New York regular session.
+  if (meta.exchangeTimezoneName && meta.exchangeTimezoneName !== 'America/New_York' && !(symbol.startsWith('^') && meta.exchangeTimezoneName === 'America/Chicago')) throw new MarketError('该代码不属于美股市场，请重新选择。',422);
   validateYahooGranularity(interval,meta.dataGranularity);
   const q = result.indicators?.quote?.[0];
   if (!q || !Array.isArray(result.timestamp) || ![q.open,q.high,q.low,q.close,q.volume].every(Array.isArray)) throw new MarketError('行情源缺少完整K线。');
