@@ -378,10 +378,10 @@ function HomeContent(){
     try{
       if(file.size>1024*1024)throw new Error(t('文件过大。','File too large.'));
       const imported=parseWatchlistFile(await file.text());
-      const {list,added}=mergeWatchlists(watchlist,imported);
+      const {list,added,existing,repeated}=mergeWatchlists(watchlist,imported);
       setWatchlist(list);try{localStorage.setItem('chan-watchlist-v1',JSON.stringify(list));}catch{}
       setWatchTab('favorites');
-      notify(t(`导入完成：新增 ${added} 个，已存在 ${imported.length-added} 个。`,`Imported: ${added} added, ${imported.length-added} already present.`));
+      notify(t(`导入完成：新增 ${added} 个，已存在 ${existing} 个${repeated?`，文件内重复 ${repeated} 个已跳过`:''}。`,`Imported: ${added} added, ${existing} already present${repeated?`, ${repeated} duplicates in file skipped`:''}.`));
     }catch(error){notify(t('导入失败：','Import failed: ')+(error instanceof Error?error.message:String(error)));}
   }
   function exportCSV(){if(!chartSnapshot.length)return;download(`${selected.symbol}-${interval}${replay!==null?'_replay':''}.csv`,serializeCSV(chartSnapshot),'text/csv;charset=utf-8');notify(t(`已导出 ${chartSnapshot.length} 根K线。`,`Exported ${chartSnapshot.length} bars.`));}

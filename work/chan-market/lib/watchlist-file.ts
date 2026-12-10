@@ -31,11 +31,23 @@ export function parseWatchlistFile(text:string):Instrument[]{
   return valid;
 }
 
-/** Keep the current order and append imported instruments that are not already present. */
-export function mergeWatchlists(current:Instrument[],imported:Instrument[]):{list:Instrument[];added:number}{
-  const ids=new Set(current.map(i=>i.id));
-  const fresh=imported.filter(i=>!ids.has(i.id)&&(ids.add(i.id),true));
-  return {list:[...current,...fresh],added:fresh.length};
+/** Same listing regardless of how the id was written: market + upper-cased symbol (+ futures contract). */
+export function instrumentKey(i:Pick<Instrument,'market'|'symbol'|'contract'>):string{
+  return `${i.market}:${i.symbol.trim().toUpperCase()}${i.contract?`:${i.contract.trim().toUpperCase()}`:''}`;
+}
+
+/** Keep the current order and append imported instruments that are not already present (nor repeated in the file). */
+export function mergeWatchlists(current:Instrument[],imported:Instrument[]):{list:Instrument[];added:number;existing:number;repeated:number}{
+  const keys=new Set(current.map(instrumentKey)),ids=new Set(current.map(i=>i.id)),seen=new Set<string>();
+  const fresh:Instrument[]=[];let existing=0,repeated=0;
+  for(const i of imported){
+    const key=instrumentKey(i);
+    if(seen.has(key)){repeated++;continue;}
+    seen.add(key);
+    if(keys.has(key)||ids.has(i.id)){existing++;continue;}
+    keys.add(key);ids.add(i.id);fresh.push(i);
+  }
+  return {list:[...current,...fresh],added:fresh.length,existing,repeated};
 }
 
 /** Move one instrument next to another in the full list (works for a filtered view too). */

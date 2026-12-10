@@ -24,6 +24,15 @@ test('merge keeps order, skips duplicates and counts additions',()=>{
   const r=mergeWatchlists([a],[b,a,b,c]);
   assert.deepEqual(r.list.map(i=>i.id),[a.id,b.id,c.id]);
   assert.equal(r.added,2);
+  assert.equal(r.existing,1);
+  assert.equal(r.repeated,1);
+});
+
+test('the same listing is a duplicate even when the file writes its id or symbol differently',()=>{
+  const wly:Instrument={id:'cn:000858.SZ',symbol:'000858.SZ',name:'五粮液',market:'cn',exchange:'深交所',currency:'CNY'};
+  const r=mergeWatchlists([wly],[{...wly,id:'hand-edited'},{...wly,id:'cn:000858.sz',symbol:'000858.sz '},{...wly,id:'hk:000858.SZ',market:'hk'}]);
+  assert.deepEqual(r.list.map(i=>`${i.market}:${i.symbol}`),['cn:000858.SZ','hk:000858.SZ']);
+  assert.equal(r.added,1);assert.equal(r.existing,1);assert.equal(r.repeated,1);
 });
 
 test('moving keeps other markets in place and supports before/after',()=>{

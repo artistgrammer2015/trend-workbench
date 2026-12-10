@@ -657,7 +657,7 @@ async function usEastmoneyCandles(symbol: string, interval: Interval, limit: num
     const r=raw.split(',');
     // The alternate source uses Shanghai-time END stamps for US minute candles.
     const time=intraday?Date.parse(r[0].replace(' ','T')+':00+08:00')/1000:usDateStamp(r[0]);
-    return {time,open:Number(r[1]),close:Number(r[2]),high:Number(r[3]),low:Number(r[4]),volume:Number(r[5]),closed:intraday?now>=time+900:stockBarClosed(time,interval,'us',now)};
+    return {time,open:Number(r[1]),close:Number(r[2]),high:Number(r[3]),low:Number(r[4]),volume:Number(r[5]),...amountField(r[6]),closed:intraday?now>=time+900:stockBarClosed(time,interval,'us',now)};
   }).filter((c: Candle)=>{
     if (!Number.isFinite(c.time)) return false;
     if (!intraday) return true;
@@ -719,7 +719,7 @@ async function cnEastmoneyCandles(symbol: string, interval: Interval, limit: num
     const r = raw.split(',');
     const stamp = r[0].includes(' ') ? r[0].replace(' ','T')+':00+08:00' : r[0]+'T09:30:00+08:00';
     const time = Date.parse(stamp)/1000;
-    return {time,open:Number(r[1]),close:Number(r[2]),high:Number(r[3]),low:Number(r[4]),volume:Number(r[5])*100,closed:stockBarClosed(time,interval,'cn',now)};
+    return {time,open:Number(r[1]),close:Number(r[2]),high:Number(r[3]),low:Number(r[4]),volume:Number(r[5])*100,...amountField(r[6]),closed:stockBarClosed(time,interval,'cn',now)};
   });
   const candles = endDate&&!result.klines.length?[]:ensure(rows,1).slice(-limit);
   const warnings = ['A股展示看多/看空倾向；看空信号不代表该标的可以直接卖空。','不复权历史包含除权除息跳空，可能影响分型和背驰比较。'];
@@ -770,12 +770,17 @@ export function aggregateChinaCalendar(daily:Candle[],interval:'1w'|'1M',now=Dat
       const d=new Date(`${date}T00:00:00Z`);d.setUTCDate(d.getUTCDate()-(d.getUTCDay()+6)%7);key=d.toISOString().slice(0,10);
     }
     const prior=groups.get(key);
-    if(prior) {prior.high=Math.max(prior.high,c.high);prior.low=Math.min(prior.low,c.low);prior.close=c.close;prior.volume+=c.volume;}
+    if(prior) {prior.high=Math.max(prior.high,c.high);prior.low=Math.min(prior.low,c.low);prior.close=c.close;prior.volume+=c.volume;if(prior.amount!==undefined)prior.amount=c.amount===undefined?undefined:prior.amount+c.amount;}
     else groups.set(key,{...c});
   }
   return [...groups.values()].slice(1).map(c=>({...c,closed:stockBarClosed(c.time,interval,'cn',now)}));
 }
-interface SinaRow {day:string;open:string;high:string;low:string;close:string;volume:string}
+interface SinaRow {day:string;open:string;high:string;low:string;close:string;volume:string;amount?:string}
+/** Spread-in turnover field: present only when the source value is a finite non-negative number. */
+function amountField(raw:unknown):{amount?:number} {
+  const n=typeof raw==='string'&&raw.trim()?Number(raw):typeof raw==='number'?raw:NaN;
+  return Number.isFinite(n)&&n>=0?{amount:n}:{};
+}
 async function cnSinaCandles(symbol:string,interval:Interval,limit:number,archive=false):Promise<MarketData> {
   const ticker=cnPrefix(symbol),calendar=isCalendarBar(interval);
   const scale=calendar?240:MINUTES[interval as Exclude<Interval,'1M'>];
@@ -792,7 +797,7 @@ async function cnSinaCandles(symbol:string,interval:Interval,limit:number,archiv
   const rows=raw.filter(r=>r&&typeof r.day==='string').map((r):Candle=>{
     const stamp=r.day.includes(' ')?`${r.day.replace(' ','T')}+08:00`:`${r.day}T09:30:00+08:00`;
     const time=Date.parse(stamp)/1000;
-    return {time,open:Number(r.open),high:Number(r.high),low:Number(r.low),close:Number(r.close),volume:Number(r.volume),closed:stockBarClosed(time,calendar?'1d':interval,'cn',now)};
+    return {time,open:Number(r.open),high:Number(r.high),low:Number(r.low),close:Number(r.close),volume:Number(r.volume),...amountField(r.amount),closed:stockBarClosed(time,calendar?'1d':interval,'cn',now)};
   });
   const aggregated=interval==='1M'||interval==='1w';
   const complete=ensure(aggregated?aggregateChinaCalendar(rows,interval,now):rows,1);

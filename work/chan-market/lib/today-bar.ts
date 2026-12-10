@@ -24,6 +24,7 @@ export function todayBarFromIntraday(market: Market, daily: readonly Candle[], i
     low: Math.min(...bars.map(c => c.low)),
     close: bars.at(-1)!.close,
     volume: bars.reduce((sum, c) => sum + (Number.isFinite(c.volume) ? c.volume : 0), 0),
+    ...(bars.every(c => Number.isFinite(c.amount)) ? { amount: bars.reduce((sum, c) => sum + c.amount!, 0) } : {}),
     closed: minute >= end,
   };
 }

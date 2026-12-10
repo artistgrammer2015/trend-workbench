@@ -7,6 +7,7 @@ import {breakoutVwap,type VwapResult} from '@/lib/breakout-vwap';
 import {biasPct,sma} from '@/lib/ajstock-signal';
 import {MA_PERIODS,closeMaSeries,maPolylines} from '@/lib/moving-average';
 import { useLanguage } from '@/lib/language';
+import { candleTurnover, turnoverEstimable, turnoverText } from '@/lib/turnover';
 import { isDirectionUnclear } from '@/lib/plan-presentation';
 import type { MarketForecast } from '@/lib/forecast-types';
 import { forecastCondition, forecastTargetLabel, forecastTitle } from './forecast-copy';
@@ -242,6 +243,7 @@ export default function TerminalChart({candles:loaded, liveBar, snapshotCandles=
   const maxMacd = Math.max(...macd.flatMap(m=>[Math.abs(m.hist),Math.abs(m.dif),Math.abs(m.dea)]),.00001);
   const my = (v:number)=>MID-v/maxMacd*MP;
   const selected = hover ? candles[hover.index] : visible.at(-1);
+  const selectedTurnover = selected ? candleTurnover(selected, turnoverEstimable(market, symbol)) : null;
   const selectedIndex=hover?.index??end-1;
   const selectedPrior=selectedIndex>0?candles[selectedIndex-1]:undefined;
   const selectedChange=selected&&selectedPrior&&selectedPrior.close!==0?(selected.close-selectedPrior.close)/selectedPrior.close*100:null;
@@ -451,7 +453,7 @@ export default function TerminalChart({candles:loaded, liveBar, snapshotCandles=
       </g>}
       {last&&back===0&&(hoverPrice===null||!hover||Math.abs(y(last.close)-hover.y)>26)&&<g><rect x={W-RIGHT} y={y(last.close)-12} width={RIGHT} height="24" rx="2" fill={last.close>=last.open?'var(--chart-up-badge)':'var(--chart-down-badge)'}/><text x={W-RIGHT+6} y={y(last.close)+4} fill="var(--chart-inverse-ink)" fontSize={Math.min(13,(RIGHT-10)/Math.max(1,priceText(last.close).length*.63))} fontFamily="monospace">{priceText(last.close)}</text></g>}
       <line x1="0" x2={W} y1={TOP+PH+5} y2={TOP+PH+5} stroke="var(--chart-line)"/>
-      <text x={LEFT+2} y={TOP+PH+20} fill="var(--chart-ink)" fontSize="12">{t('成交量','VOL')} {selected?.volume.toLocaleString(locale,{maximumFractionDigits:2})}</text>
+      <text x={LEFT+2} y={TOP+PH+20} fill="var(--chart-ink)" fontSize="12">{t('成交量','VOL')} {selected?.volume.toLocaleString(locale,{maximumFractionDigits:2})}{selectedTurnover&&<tspan dx="14">{t('成交额','AMT')} {selectedTurnover.estimated?'≈':''}{turnoverText(selectedTurnover.value,language==='zh')}<title>{selectedTurnover.estimated?t('数据源未提供成交额，按成交量×(高+低+收)/3估算','Source reports no turnover; estimated as volume × (high+low+close)/3'):t('数据源提供的成交额','Turnover reported by the source')}</title></tspan>}</text>
       {visible.map((c,i)=><rect key={c.time} x={x(i+start)-candleWidth/2} y={VOL-c.volume/maxVol*31} width={candleWidth} height={c.volume/maxVol*31} fill={c.close>=c.open?upColor:downColor} fillOpacity=".65"/>)}
       <line x1="0" x2={W} y1={MACD_TOP} y2={MACD_TOP} stroke="var(--chart-line)"/>
       <text x={LEFT+2} y={MACD_TOP+18} fill="var(--chart-ink)" fontSize="12">MACD 12 / 26 / 9</text>
