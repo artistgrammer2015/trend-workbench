@@ -662,3 +662,5 @@ html[lang=en] .topbar .brand b { font-size: 18px; letter-spacing: 0; }
 .cal-span{color:var(--secondary)!important}
 
 .chart-panel.chart-focused .intraday-chart{height:clamp(600px,calc(100dvh - 120px),1240px)}
+.strategy-ticker-track span{text-overflow:clip}.strategy-ticker-track em{display:inline-block;font-style:normal;white-space:nowrap}
+@media(prefers-reduced-motion:reduce){.strategy-ticker-track em{transition:none!important}}
