@@ -78,11 +78,13 @@ export function limitThresholdPct(symbol:string,name:string):number {
   return 10;
 }
 
+/** Enough significant digits for any price: 2 decimals for ordinary prices, more for coins priced in cents or less. */
+const priceDigits=(v:number)=>v.toFixed(Math.abs(v)>=1?2:Math.min(8,3-Math.floor(Math.log10(Math.abs(v)||1))));
+
 export function evaluateAjSignal(daily:readonly Candle[],instrument:{market:Market;symbol:string;name:string}):AjSignal {
   const {market,symbol,name}=instrument;
   const base={market,signalTime:null,passed:false,corePassed:false,checks:[] as AjCheck[],metrics:null,plan:null,
     unchecked:[] as string[],notes:[] as string[]};
-  if(market!=='cn'&&market!=='us'&&market!=='kr'&&market!=='jp'&&market!=='hk')return {...base,status:'unsupported',notes:['AJStock 买入信号只适用于股票。']};
   const bars=daily.filter(c=>c.closed!==false);
   if(bars.length<AJ_RULES.maSlow+1)return {...base,status:'insufficient',signalTime:bars.at(-1)?.time??null,
     notes:[`已完成日线仅${bars.length}根，至少需要${AJ_RULES.minBars}根。`]};
@@ -122,7 +124,7 @@ export function evaluateAjSignal(daily:readonly Candle[],instrument:{market:Mark
     threshold:`≥${AJ_RULES.volumeRatioMin}×`,reason:volOk?undefined:'量能未放大',core:true});
   const trendOk=ma20!==null&&ma60!==null&&last.close>ma60&&ma20>ma60;
   checks.push({key:'trend',label:'趋势确认',passed:trendOk,value:trendOk?'满足':'不满足',
-    threshold:`收盘>MA60 且 MA20>MA60${ma20!==null&&ma60!==null?`（MA20 ${ma20.toFixed(2)} · MA60 ${ma60.toFixed(2)}）`:''}`,reason:trendOk?undefined:'未站稳MA60或均线未多头',core:true});
+    threshold:`收盘>MA60 且 MA20>MA60${ma20!==null&&ma60!==null?`（MA20 ${priceDigits(ma20)} · MA60 ${priceDigits(ma60)}）`:''}`,reason:trendOk?undefined:'未站稳MA60或均线未多头',core:true});
   const highOk=closeToHigh!==null&&closeToHigh>=AJ_RULES.highProximityMin;
   checks.push({key:'high',label:`近${AJ_RULES.highLookback}日高位`,passed:highOk,value:closeToHigh===null?'—':`${(closeToHigh*100).toFixed(1)}%`,
     threshold:`≥${AJ_RULES.highProximityMin*100}%`,reason:highOk?undefined:'距离近期高点过远',core:true});
@@ -139,8 +141,10 @@ export function evaluateAjSignal(daily:readonly Candle[],instrument:{market:Mark
   const passed=checks.every(c=>c.passed),corePassed=checks.filter(c=>c.core).every(c=>c.passed);
   const maxBuyPrice=last.close*(1+AJ_RULES.maxChasePct/100);
   const notes=['成交额按“成交量×收盘价”估算；工作台行情为不复权价格，AJStock 使用前复权，除权前后数值可能略有差异。'];
-  const label=market==='us'?'美股':market==='kr'?'韩股':market==='hk'?'港股':'日股';
+  const label=market==='us'?'美股':market==='kr'?'韩股':market==='hk'?'港股':market==='jp'?'日股':market==='crypto'?'加密货币':'大宗商品';
   if(!cn)notes.push(`${label}不适用A股板块、涨跌停和成交额门槛，仅参考核心价量条件。`);
+  if(market==='crypto')notes.push('加密货币 7×24 交易：日线按 UTC 自然日切分，周末也计入均线与量比；“10 个交易日”按 10 个自然日理解，波动通常远大于股票。');
+  if(market==='commodity')notes.push('大宗商品为期货连续合约：换月可能造成价格跳空与成交量突变，量比与乖离需结合合约切换判断。');
   if(symbol.startsWith('^'))notes.push('当前标的为指数：AJStock 为个股规则，指数结果仅作趋势参考。');
   return {...base,status:'ready',signalTime:last.time,passed,corePassed,checks,metrics,
     plan:{signalClose:last.close,maxBuyPrice,hardStop:maxBuyPrice*(1-AJ_RULES.hardStopPct/100),ma20ExitBias:AJ_RULES.biasExitBelowPct},

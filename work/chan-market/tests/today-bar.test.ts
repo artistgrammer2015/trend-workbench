@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { todayBarFromIntraday } from '../lib/today-bar.ts';
+
+const t = (iso: string) => Date.parse(iso) / 1000;
+const bar = (time: number, o: number, h: number, l: number, c: number, v = 100) => ({ time, open: o, high: h, low: l, close: c, volume: v, closed: true });
+// 2026-12-09 (Wed) and 2026-12-10 (Thu) are A股 trading days.
+const daily = [bar(t('2026-12-08T09:30:00+08:00'), 50, 52, 49, 51.5), bar(t('2026-12-09T09:30:00+08:00'), 51.5, 52, 50, 50.77)];
+const minutes = [
+  bar(t('2026-12-09T14:59:00+08:00'), 50.8, 50.9, 50.7, 50.77),
+  bar(t('2026-12-10T09:31:00+08:00'), 51, 51.6, 50.9, 51.5, 300),
+  bar(t('2026-12-10T10:15:00+08:00'), 51.5, 53.2, 51.4, 53, 500),
+  bar(t('2026-12-10T11:30:00+08:00'), 53, 53.1, 52.6, 52.91, 200),
+];
+
+test('builds today\'s daily bar from today\'s minutes during the lunch break', () => {
+  const b = todayBarFromIntraday('cn', daily, minutes, t('2026-12-10T11:40:00+08:00'))!;
+  assert.equal(b.time, t('2026-12-10T09:30:00+08:00'));
+  assert.deepEqual([b.open, b.high, b.low, b.close, b.volume, b.closed], [51, 53.2, 50.9, 52.91, 1000, false]);
+});
+
+test('marks the bar closed after the session ends', () => {
+  assert.equal(todayBarFromIntraday('cn', daily, minutes, t('2026-12-10T15:30:00+08:00'))!.closed, true);
+});
+
+test('appends nothing before the open, when the feed already has today, or on a holiday', () => {
+  assert.equal(todayBarFromIntraday('cn', daily, minutes, t('2026-12-10T09:00:00+08:00')), null);
+  assert.equal(todayBarFromIntraday('cn', [...daily, bar(t('2026-12-10T09:30:00+08:00'), 51, 53, 50, 52)], minutes, t('2026-12-10T11:40:00+08:00')), null);
+  assert.equal(todayBarFromIntraday('cn', daily, minutes, t('2026-12-12T11:00:00+08:00')), null); // Saturday
+  assert.equal(todayBarFromIntraday('cn', daily, minutes.slice(0, 1), t('2026-12-10T11:40:00+08:00')), null); // no minutes from today
+});

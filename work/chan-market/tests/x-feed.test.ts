@@ -79,7 +79,7 @@ test('a network failure reports a generic message and keeps earlier posts as sta
 test('the local store hides the key, keeps it when left blank and validates input', async () => {
   const path = join(await mkdtemp(join(tmpdir(), 'xfeed-')), 'x-feed.json');
   const store = createXFeedStore(path);
-  assert.deepEqual((await store.getConfig()).accounts, ['xiaomustock', 'iiiinvest', 'thankUcrypto', 'elonmusk', 'realDonaldTrump', 'kwkwonxbt']);
+  assert.deepEqual((await store.getConfig()).accounts, ['xiaomustock', 'iiiinvest', 'thankUcrypto', 'elonmusk', 'realDonaldTrump', 'kwkwonxbt', 'laozhang1982', 'tgb:5840393']);
   const saved = await store.saveConfig({ rsshubUrl: 'http://103.0.0.1:1200/', accessKey: 'abc', accounts: ['@elonmusk', 'https://x.com/iiiinvest/status/1', 'bad handle!', 'ELONMUSK'] });
   assert.deepEqual(saved, { rsshubUrl: 'http://103.0.0.1:1200', accounts: ['elonmusk', 'iiiinvest'], hasKey: true, configPath: path });
   await store.saveConfig({ accounts: ['kwkwonxbt'] });
@@ -88,4 +88,51 @@ test('the local store hides the key, keeps it when left blank and validates inpu
   await assert.rejects(store.saveConfig({ rsshubUrl: 'http://h:1200/?key=x' }), /不含账号或参数/);
   await assert.rejects(store.saveConfig({ accounts: [] }), /至少保留一个账号/);
   assert.deepEqual(normalizeXHandles(['@a_b', 'a_b', 'toolonghandle1234']), ['a_b']);
+});
+
+test('淘股吧 accounts: entry formats, RSSHub route and blog parsing', async () => {
+  const { parseTgbFeed, rsshubUrl: url } = await import('../lib/x-feed.ts');
+  const { normalizeTgbAccount } = await import('../lib/x-feed-store.ts');
+  assert.equal(normalizeTgbAccount('tgb:5840393'), 'tgb:5840393');
+  assert.equal(normalizeTgbAccount('淘股吧：5840393'), 'tgb:5840393');
+  assert.equal(normalizeTgbAccount('https://www.tgb.cn/user/blog/moreReplyMod?userID=5840393'), 'tgbr:5840393');
+  assert.equal(normalizeTgbAccount('tgbr:5840393'), 'tgbr:5840393');
+  assert.equal(normalizeTgbAccount('https://www.tgb.cn/blog/5840393'), 'tgb:5840393');
+  assert.equal(normalizeTgbAccount('https://evil.example/blog/5840393'), null);
+  assert.equal(normalizeTgbAccount('elonmusk'), null);
+  assert.deepEqual(normalizeXHandles(['@elonmusk', 'https://www.tgb.cn/blog/5840393', 'tgb:5840393']), ['elonmusk', 'tgb:5840393']);
+  assert.equal(url({ rsshubUrl: 'http://h:1200/', accessKey: 'k', accounts: [] }, 'tgb:5840393'), 'http://h:1200/taoguba/blog/5840393?key=k');
+  const xml = `<rss><channel><title>淘股吧 - 子语观市</title><image><url>https://image.tgb.cn/img/a.jpg</url></image>
+    <item><title>12.9复盘：再度缩量</title><description>&lt;div&gt;大势走弱&lt;span style="display:none; padding: 10px 0;"&gt;[淘股吧]&lt;/span&gt;&lt;br&gt;&lt;b&gt;跟势入题&lt;/b&gt;&lt;img src="https://image.tgb.cn/x.png"&gt;&lt;img src="https://evil.example/y.png"&gt;&lt;/div&gt;</description>
+    <link>https://www.tgb.cn/a/2xo5vGi6W0P</link><pubDate>Wed, 09 Dec 2026 08:35:00 GMT</pubDate></item>
+    <item><title>bad</title><link>https://evil.example/a/1</link><pubDate>Wed, 09 Dec 2026 08:35:00 GMT</pubDate></item></channel></rss>`;
+  const feed = parseTgbFeed(xml, 'tgb:5840393');
+  assert.equal(feed.name, '子语观市');
+  assert.equal(feed.avatar, 'https://image.tgb.cn/img/a.jpg');
+  assert.equal(feed.posts.length, 1);
+  const p = feed.posts[0];
+  assert.equal(p.id, 'tgb:2xo5vGi6W0P');
+  assert.equal(p.title, '12.9复盘：再度缩量');
+  assert.equal(p.source, 'tgb');
+  assert.equal(p.text, '大势走弱\n跟势入题');
+  assert.deepEqual(p.images, ['https://image.tgb.cn/x.png']);
+});
+
+test('淘股吧跟帖: reply feed URL on port 1201 and parsing', async () => {
+  const { parseTgbReplies, rsshubUrl: url, tgbReplyBase } = await import('../lib/x-feed.ts');
+  const cfg = { rsshubUrl: 'http://h:1200', accessKey: 'k', accounts: [] };
+  assert.equal(tgbReplyBase(cfg), 'http://h:1201');
+  assert.equal(url(cfg, 'tgbr:5840393'), 'http://h:1201/taoguba/replies/5840393?key=k');
+  assert.equal(url({ ...cfg, tgbReplyUrl: 'https://feed.example/' }, 'tgbr:1'), 'https://feed.example/taoguba/replies/1?key=k');
+  const xml = `<rss><channel><title>淘股吧跟帖 - 子语观市</title><image><url>https://image.tgb.cn/a.png</url></image>
+    <item><title>冲高减了</title><description>冲高减了，没有接</description><link>https://www.tgb.cn/a/2xo5vGi6W0P/105934104#105934104</link>
+    <pubDate>Thu, 10 Dec 2026 02:32:00 GMT</pubDate><category>12.9复盘：再度缩量</category><floor>8</floor></item>
+    <item><title>x</title><description>x</description><link>https://evil.example/a/1/2#2</link><pubDate>Thu, 10 Dec 2026 02:32:00 GMT</pubDate></item></channel></rss>`;
+  const f = parseTgbReplies(xml, 'tgbr:5840393');
+  assert.equal(f.name, '子语观市');
+  assert.equal(f.posts.length, 1);
+  assert.equal(f.posts[0].id, 'tgbr:105934104');
+  assert.equal(f.posts[0].source, 'tgbr');
+  assert.equal(f.posts[0].reply, false); // not hidden by 隐藏回复
+  assert.deepEqual(f.posts[0].quote, { author: '跟帖于（8楼）', text: '《12.9复盘：再度缩量》' });
 });

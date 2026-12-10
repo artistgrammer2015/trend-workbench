@@ -14,12 +14,27 @@ export function defaultXFeedConfigPath(env = process.env): string {
   return join(base, 'TrendWorkbench', 'x-feed.json');
 }
 
+/** A 淘股吧 entry, as `tgb:123`, a blog link (tgb.cn/blog/123) or a page with `userID=123`; null when it is not one. */
+export function normalizeTgbAccount(raw: string): string | null {
+  const s = raw.trim();
+  const reply = s.match(/^(?:tgbr|淘股吧跟帖)[:：]\s*(\d{1,12})$/i)?.[1];
+  if (reply) return `tgbr:${reply}`;
+  const site = /^(?:https?:\/\/)?(?:www\.)?(?:tgb|taoguba)\.(?:cn|com\.cn)\//i.test(s);
+  // The 最新跟帖 page (moreReplyMod) means the user's replies; a blog link means their posts.
+  if (site && /moreReplyMod/i.test(s)) { const id = s.match(/[?&]userID=(\d{1,12})(?:&|#|$)/i)?.[1]; return id ? `tgbr:${id}` : null; }
+  const id = s.match(/^(?:tgb|淘股吧)[:：]\s*(\d{1,12})$/i)?.[1]
+    ?? (site ? (s.match(/[?&]userID=(\d{1,12})(?:&|#|$)/i)?.[1] ?? s.match(/\/blog\/(\d{1,12})(?:[/?#]|$)/)?.[1]) : undefined);
+  return id ? `tgb:${id}` : null;
+}
+
 export function normalizeXHandles(value: unknown): string[] {
   if (!Array.isArray(value)) return [...X_DEFAULT_ACCOUNTS];
   const out: string[] = [];
   for (const raw of value) {
-    const handle = typeof raw === 'string' ? raw.trim().replace(/^@/, '').replace(/^https?:\/\/(?:www\.)?(?:x|twitter)\.com\//i, '').split(/[/?#]/)[0] : '';
-    if (X_HANDLE.test(handle) && !out.some(h => h.toLowerCase() === handle.toLowerCase())) out.push(handle);
+    if (typeof raw !== 'string') continue;
+    const tgb = normalizeTgbAccount(raw);
+    const handle = tgb ?? raw.trim().replace(/^@/, '').replace(/^https?:\/\/(?:www\.)?(?:x|twitter)\.com\//i, '').split(/[/?#]/)[0];
+    if ((tgb || X_HANDLE.test(handle)) && !out.some(h => h.toLowerCase() === handle.toLowerCase())) out.push(handle);
   }
   return out.slice(0, 30);
 }
@@ -29,6 +44,7 @@ function normalize(raw: unknown): XFeedConfig {
     rsshubUrl: typeof r.rsshubUrl === 'string' ? r.rsshubUrl.trim().slice(0, 300) : '',
     accessKey: typeof r.accessKey === 'string' ? r.accessKey.trim().slice(0, 200) : '',
     accounts: normalizeXHandles(r.accounts),
+    ...(typeof r.tgbReplyUrl === 'string' && /^https?:\/\/[^\s/?#@]+$/.test(r.tgbReplyUrl.trim()) ? { tgbReplyUrl: r.tgbReplyUrl.trim() } : {}),
   };
 }
 
@@ -47,6 +63,7 @@ export function createXFeedStore(configPath = defaultXFeedConfigPath(), fetcher:
         rsshubUrl: typeof b.rsshubUrl === 'string' ? b.rsshubUrl.trim().slice(0, 300) : current.rsshubUrl,
         accessKey: b.clearKey === true ? '' : typeof b.accessKey === 'string' && b.accessKey.trim() ? b.accessKey.trim().slice(0, 200) : current.accessKey,
         accounts: 'accounts' in b ? normalizeXHandles(b.accounts) : current.accounts,
+        ...(current.tgbReplyUrl ? { tgbReplyUrl: current.tgbReplyUrl } : {}),
       };
       if (next.rsshubUrl) {
         let url: URL;

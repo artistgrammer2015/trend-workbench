@@ -61,7 +61,11 @@ test('limit-up on the signal day is vetoed for A-shares only',()=>{
 test('excluded boards and short history are reported',()=>{
   assert.equal(evaluateAjSignal(breakout(),{...cnStock,symbol:'300750.SZ'}).checks.find(c=>c.key==='board')!.passed,false);
   assert.equal(evaluateAjSignal(series([1,2,3]),cnStock).status,'insufficient');
-  assert.equal(evaluateAjSignal(breakout(),{market:'crypto',symbol:'BTCUSDT',name:'Bitcoin'}).status,'unsupported');
+  const coin=evaluateAjSignal(breakout(),{market:'crypto',symbol:'DOGEUSDT',name:'Dogecoin'});
+  assert.equal(coin.status,'ready');
+  assert.ok(!coin.checks.some(c=>c.key==='limitUp'||c.key==='board'));
+  assert.ok(coin.notes.some(n=>n.includes('7×24')));
+  assert.ok(evaluateAjSignal(breakout(),{market:'commodity',symbol:'GC=F',name:'Gold'}).notes.some(n=>n.includes('换月')));
 });
 
 test('an unfinished daily bar is not used as the signal bar',()=>{

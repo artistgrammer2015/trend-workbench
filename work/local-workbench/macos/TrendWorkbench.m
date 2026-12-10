@@ -352,6 +352,17 @@ static NSString *const mapContentRules = @"[{\"trigger\":{\"url-filter\":\"^http
     return [pattern numberOfMatchesInString:path options:0 range:NSMakeRange(0, path.length)] == 1;
 }
 
+// 淘股吧 posts and blogs from 大V动态: https://www.tgb.cn/a/<code> or /blog/<digits>, nothing else.
+- (BOOL)isTgbPostURL:(NSURL *)url {
+    if (![url.scheme isEqualToString:@"https"] || ![url.host isEqualToString:@"www.tgb.cn"] || url.port || url.user || url.password || url.query) return NO;
+    // Reply links (/a/<code>/<floorId>#<floorId>) may carry a numeric fragment; nothing else may.
+    NSRegularExpression *pattern = [NSRegularExpression regularExpressionWithPattern:@"^/(a/[A-Za-z0-9]{4,24}(/[0-9]{1,15})?|blog/[0-9]{1,12})$" options:0 error:nil];
+    NSRegularExpression *digits = [NSRegularExpression regularExpressionWithPattern:@"^[0-9]{1,15}$" options:0 error:nil];
+    NSString *path = url.path ?: @"", *fragment = url.fragment;
+    if (fragment && [digits numberOfMatchesInString:fragment options:0 range:NSMakeRange(0, fragment.length)] != 1) return NO;
+    return [pattern numberOfMatchesInString:path options:0 range:NSMakeRange(0, path.length)] == 1;
+}
+
 - (void)webView:(WKWebView *)webView decidePolicyForNavigationAction:(WKNavigationAction *)action
     decisionHandler:(void (^)(WKNavigationActionPolicy))decision {
     NSURL *url = action.request.URL;
@@ -376,7 +387,7 @@ static NSString *const mapContentRules = @"[{\"trigger\":{\"url-filter\":\"^http
         }
         // Only these exact external pages may open, in the default browser.
         NSArray<NSString *> *external = @[@"https://x.com/bigbillge", @"https://t.me/craw2022", @"https://www.itiger.com/hans/news/breaking"];
-        if (action.navigationType == WKNavigationTypeLinkActivated && ([external containsObject:url.absoluteString] || [self isXPostURL:url])) {
+        if (action.navigationType == WKNavigationTypeLinkActivated && ([external containsObject:url.absoluteString] || [self isXPostURL:url] || [self isTgbPostURL:url])) {
             [NSWorkspace.sharedWorkspace openURL:url];
         }
     }

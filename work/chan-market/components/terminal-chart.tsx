@@ -281,13 +281,17 @@ export default function TerminalChart({candles:loaded, liveBar, snapshotCandles=
   const candleWidth=Math.max(1,Math.min(26,step*.73));
   // Zoom aids: the visible range's high/low and its price gaps (red, independent of up/down colours).
   const MARK='#e5383b',DAY_MARK='#7c5cd6';
+  const MARKET_ZONE:Record<Market,string>={crypto:'UTC',us:'America/New_York',cn:'Asia/Shanghai',kr:'Asia/Seoul',jp:'Asia/Tokyo',hk:'Asia/Hong_Kong',commodity:'America/New_York'};
+  const MARKET_ZH:Record<Market,string>={crypto:'UTC日',us:'美股',cn:'A股',kr:'韩股',jp:'日股',hk:'港股',commodity:'期货'},MARKET_EN:Record<Market,string>={crypto:'UTC day',us:'US',cn:'A-share',kr:'Korea',jp:'Japan',hk:'HK',commodity:'Futures'};
   const extremes=layers.extremes!==false?visibleExtremes(candles,start,end):null;
   const gaps=layers.gaps!==false?findGaps(candles,start,end):[];
   // Intraday charts: the first bar of each trading day gets a vertical marker. Labels thin out when days are narrow.
   const intradayInterval=['1m','5m','15m','30m','1h','4h'].includes(interval);
   const days=intradayInterval&&layers.dayStarts!==false?dayStarts(candles,start,end,market):[];
   const dayPx=days.length>1?(x(days.at(-1)!.index)-x(days[0].index))/(days.length-1):Infinity;
-  const showDayLines=days.length>0&&dayPx>=10,dayLabelEvery=Math.max(1,Math.ceil(64/Math.max(1,dayPx)));
+  // When every bar is its own day (A-share 4H: one bar per day) there is nothing to mark; US 4H (two a day) is marked.
+  const barsPerDay=days.length?(Math.min(end,candles.length)-Math.max(0,start))/days.length:0;
+  const showDayLines=days.length>0&&dayPx>=10&&barsPerDay>=1.5,dayLabelEvery=Math.max(1,Math.ceil(64/Math.max(1,dayPx)));
   // A date tag sits at the top edge; skip it where the visible-high marker (arrow plus price) would be covered.
   const highMark=extremes&&candles[extremes.high]?{x:x(extremes.high),y:y(candles[extremes.high].high)}:null;
   const dayTagFree=(dx:number)=>!highMark||highMark.y-26>TOP+19||highMark.x+92<dx+2||highMark.x-92>dx+72;
@@ -362,7 +366,9 @@ export default function TerminalChart({candles:loaded, liveBar, snapshotCandles=
       {Array.from({length:tickCount},(_,i)=>{const index=start+Math.floor(visible.length*i/tickCount);return <g key={i}><line x1={x(index)} x2={x(index)} y1={TOP} y2={H-28} stroke="var(--chart-grid)" strokeWidth=".7"/><text x={Math.max(48,x(index))} y={H-9} fill="var(--chart-muted)" fontSize="12" textAnchor="middle">{candles[index]?stamp(candles[index].time,false,interval,locale):''}</text></g>;})}
       {showScenarios&&conditionIndex>=0&&<g><line x1={x(conditionIndex+.5)} x2={x(conditionIndex+.5)} y1={TOP} y2={PH+TOP} stroke="var(--chart-cross-line)" strokeDasharray="4 5"/><text x={x(conditionIndex+2)} y={TOP+16} fill="var(--chart-muted)" fontSize="12">{t('推演路径','Projected path')}</text></g>}
       {showDayLines&&<g data-testid="chart-day-starts">{days.map((d,k)=>{const dx=Math.round(x(d.index))+.5,label=(k%dayLabelEvery===0||k===days.length-1&&days.length<=dayLabelEvery)&&dayTagFree(dx);
-        return <g key={d.index}><line x1={dx} x2={dx} y1={TOP} y2={H-28} stroke={DAY_MARK} strokeWidth="1" strokeDasharray="5 3" opacity=".75"/>
+        const tip=`${t(MARKET_ZH[market],MARKET_EN[market])} ${d.date.slice(5).replace('-','/')} ${weekday(d.date)} ${t('首根','first bar')} · ${t('当地','local')} ${new Intl.DateTimeFormat('zh-CN',{timeZone:MARKET_ZONE[market],hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(candles[d.index].time*1000))}`;
+        return <g key={d.index}><title>{tip}</title><line x1={dx} x2={dx} y1={TOP} y2={H-28} stroke={DAY_MARK} strokeWidth="1" strokeDasharray="5 3" opacity=".75"/>
+          <line x1={dx} x2={dx} y1={TOP} y2={H-28} stroke="transparent" strokeWidth="8"/>
           {label&&<g><rect x={dx+2} y={TOP+2} width={70} height={17} rx={3} fill="var(--chart-paper)" stroke={DAY_MARK} strokeWidth=".8" opacity=".95"/>
             <text x={dx+37} y={TOP+14.5} textAnchor="middle" fill={DAY_MARK} fontSize="11" fontWeight="600">{d.date.slice(5).replace('-','/')} {weekday(d.date)}</text></g>}
         </g>;})}</g>}

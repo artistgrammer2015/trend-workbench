@@ -7,6 +7,9 @@ import type {MarketForecast} from '@/lib/forecast-types';
 import {useLanguage} from '@/lib/language';
 import {useDailyBars} from '@/hooks/use-daily-bars';
 import {AJ_RULES, evaluateAjSignal, type AjSignal} from '@/lib/ajstock-signal';
+import {stockToken, type StockToken} from '@/lib/stock-token';
+import {BENCHMARK, dailyStats, relativeStrength, structureLevels, weeklyBars} from '@/lib/ai-context';
+import type {Candle} from '@/lib/market-types';
 import {barIsoDate} from '@/lib/daily-change';
 import {priceText} from './terminal-chart';
 import {forecastSummary} from './forecast-copy';
@@ -14,7 +17,8 @@ import {forecastSummary} from './forecast-copy';
 interface LlmConfigView {baseUrl:string;model:string;fallbackModel:string;apiKeyEnv:string;temperature:number;maxTokens:number;timeoutS:number;hasKey:boolean;keySource:'env'|'saved'|'none'}
 interface AiResult {
   verdict?:'buy'|'watch'|'avoid';signal_match?:'match'|'partial'|'no_match';confidence?:number;summary?:string;
-  volume_view?:string;bias_view?:string;trend_view?:string;reasons?:string[];risks?:string[];
+  volume_view?:string;bias_view?:string;trend_view?:string;reasons?:string[];risks?:string[];distinctive?:string;
+  key_levels?:{support?:string[];resistance?:string[]};scenarios?:{bull?:{trigger?:string;target?:string;reason?:string};bear?:{trigger?:string;target?:string;reason?:string}};
   plan?:{entry?:string;stop?:string;take_profit?:string};data_gaps?:string[];
 }
 interface StoredAnalysis {result:AiResult|null;text:string;model:string;at:string;signalTime:number|null}
@@ -31,21 +35,24 @@ function signalVerdict(s:AjSignal):{tone:'pass'|'partial'|'fail'|'idle';zh:strin
   return {tone:'fail',zh:'不符合买入信号',en:'No buy signal'};
 }
 
-function buildContext(instrument:Instrument,signal:AjSignal,bars:{time:number;open:number;high:number;low:number;close:number;volume:number}[],interval:Interval,analysis:Analysis|null,forecast:MarketForecast|undefined) {
+function buildContext(instrument:Instrument,signal:AjSignal,bars:{time:number;open:number;high:number;low:number;close:number;volume:number}[],interval:Interval,analysis:Analysis|null,forecast:MarketForecast|undefined,token:StockToken|null=null,basis:Instrument['market']=instrument.market,bench:{name:string;symbol:string;candles:Candle[]}|null=null) {
   const recent=bars.slice(-60);
+  const stats=dailyStats(bars as Candle[],basis);
+  const weekly=weeklyBars(bars as Candle[],basis);
   return {
-    task:'single_stock_analysis',
+    task:'single_instrument_analysis',
     generated_at:new Date().toISOString(),
     instrument:{symbol:instrument.symbol,name:instrument.name,market:instrument.market,exchange:instrument.exchange,currency:instrument.currency},
+    ...(token?{stock_token:{platform:'Binance bStocks',tracks:token.name,underlying:token.underlying,daily_bars_from:basis==='crypto'?'token (24/7)':`underlying ${token.underlying?.symbol}`}}:{}),
     ajstock:{
       rules:AJ_RULES,status:signal.status,passed:signal.passed,core_passed:signal.corePassed,
-      signal_date:signal.signalTime?barIsoDate(signal.signalTime,instrument.market):null,
+      signal_date:signal.signalTime?barIsoDate(signal.signalTime,basis):null,
       metrics:signal.metrics,plan:signal.plan,
       checks:signal.checks.map(c=>({item:c.label,passed:c.passed,value:c.value,threshold:c.threshold,reason:c.reason??''})),
       not_checked:signal.unchecked,notes:signal.notes,
     },
     daily_bars:recent.map((b,i)=>{const prev=i>0?recent[i-1].close:bars[bars.length-recent.length-1]?.close;return {
-      date:barIsoDate(b.time,instrument.market),open:b.open,high:b.high,low:b.low,close:b.close,volume:b.volume,
+      date:barIsoDate(b.time,basis),open:b.open,high:b.high,low:b.low,close:b.close,volume:b.volume,
       pct_change:prev?Number(((b.close/prev-1)*100).toFixed(2)):null};}),
     chart_context:analysis?{
       interval,
@@ -55,14 +62,40 @@ function buildContext(instrument:Instrument,signal:AjSignal,bars:{time:number;op
       higher_timeframe:analysis.confluence?{interval:analysis.confluence.higher.interval,status:analysis.confluence.higher.status,direction:analysis.confluence.higher.direction}:null,
       forecast:forecast?forecastSummary(forecast,'zh'):null,
     }:null,
+    stats,
+    weekly_trend:weekly.weekly_trend,
+    weekly_bars:weekly.weekly_bars,
+    relative_strength:bench?{index:`${bench.name} ${bench.symbol}`,windows:relativeStrength(bars as Candle[],bench.candles,basis)}:null,
+    key_levels:stats&&stats.last_close!==null?structureLevels(analysis,stats.last_close,instrument.market,interval):null,
   };
 }
 
 export default function IntelligencePanel({instrument,interval,analysis,forecast,tabs}:{instrument:Instrument;interval:Interval;analysis:Analysis|null;forecast?:MarketForecast;tabs:ReactNode}) {
   const {language}=useLanguage();
   const t=(zh:string,en:string)=>language==='zh'?zh:en;
-  const daily=useDailyBars(instrument);
-  const signal=useMemo(()=>daily.data?evaluateAjSignal(daily.data.candles,instrument):null,[daily.data,instrument]);
+  // Binance bStocks tokens (NVDABUSDT) are scored on the underlying share's daily bars; the token trades 24/7,
+  // so its own bars would distort volume ratios. Private companies (no listing) fall back to the token's bars.
+  const token=useMemo(()=>stockToken(instrument),[instrument]);
+  const underlying=useMemo<Instrument|null>(()=>token?.underlying?{id:`${token.underlying.market}:${token.underlying.symbol}`,market:token.underlying.market,symbol:token.underlying.symbol,name:token.name,exchange:'',currency:token.underlying.market==='hk'?'HKD':token.underlying.market==='kr'?'KRW':'USD'}:null,[token]);
+  const underDaily=useDailyBars(underlying);
+  const ownDaily=useDailyBars(instrument);
+  const useUnderlying=Boolean(underlying)&&!(underDaily.error&&!underDaily.data);
+  const daily=useUnderlying?underDaily:ownDaily;
+  const basis:Instrument['market']=token?(useUnderlying?underlying!.market:'crypto'):instrument.market;
+  const benchInfo=BENCHMARK[basis];
+  const benchInstrument=useMemo<Instrument|null>(()=>benchInfo&&benchInfo.symbol!==(useUnderlying?underlying?.symbol:instrument.symbol)?{id:`${basis}:${benchInfo.symbol}`,market:basis,symbol:benchInfo.symbol,name:benchInfo.name,exchange:'',currency:''}:null,[benchInfo,basis,useUnderlying,underlying,instrument.symbol]);
+  const benchDaily=useDailyBars(benchInstrument);
+  const signal=useMemo(()=>{
+    if(!daily.data)return null;
+    if(!token)return evaluateAjSignal(daily.data.candles,instrument);
+    const target=useUnderlying?{market:underlying!.market,symbol:underlying!.symbol,name:token.name}:{market:'us' as const,symbol:instrument.symbol,name:token.name};
+    const s=evaluateAjSignal(daily.data.candles,target);
+    const note=useUnderlying
+      ?t(`${token.base} 是 Binance bStocks 代币（跟踪 ${token.name}），AJStock 按标的 ${underlying!.symbol} 的日线评估。`,`${token.base} is a Binance bStocks token tracking ${token.name}; AJStock uses the underlying ${underlying!.symbol} daily bars.`)
+      :t(`${token.base} 是 Binance bStocks 代币（${token.name}）${token.underlying?'，标的行情暂不可用':'，标的未公开上市'}，按代币自身 7×24 日线评估，成交量口径与正股不同。`,`${token.base} is a Binance bStocks token (${token.name}); ${token.underlying?'underlying data is unavailable':'the company is not listed'}, so the token's own 24/7 daily bars are used and volume differs from the share.`);
+    return {...s,notes:[note,...s.notes]};
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[daily.data,instrument,token,useUnderlying,underlying,language]);
   const verdict=signal?signalVerdict(signal):null;
   const market=instrument.market;
 
@@ -99,7 +132,7 @@ export default function IntelligencePanel({instrument,interval,analysis,forecast
     const run=++runRef.current,id=instrument.id;
     setRunning(true);setAiError('');
     try{
-      const context=buildContext(instrument,signal,daily.data.candles.filter(c=>c.closed!==false),interval,analysis,forecast);
+      const context=buildContext(instrument,signal,daily.data.candles.filter(c=>c.closed!==false),interval,analysis,forecast,token,basis,benchInfo&&benchDaily.data?{...benchInfo,candles:benchDaily.data.candles.filter(c=>c.closed!==false)}:null);
       const start=await fetch('/api/llm/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({context})});
       const started=await start.json();if(!start.ok)throw new Error(started.error);
       for(;;){
@@ -131,7 +164,7 @@ export default function IntelligencePanel({instrument,interval,analysis,forecast
     <div className="aj-block">
       <div className="aj-head">
         <h3>{t('AJStock 买入信号','AJStock buy signal')}</h3>
-        {signal?.signalTime&&<small>{t('信号日','Signal day')} {barIsoDate(signal.signalTime,market)}</small>}
+        {signal?.signalTime&&<small>{t('信号日','Signal day')} {barIsoDate(signal.signalTime,basis)}</small>}
       </div>
       {!signal?<p className="empty-mini">{daily.error?`${t('日线加载失败：','Daily bars failed: ')}${daily.error}`:t('正在加载日线','Loading daily bars')}</p>:<>
         <p className={`aj-verdict ${verdict!.tone}`}>{verdict!.tone==='pass'?<Check size={16}/>:verdict!.tone==='fail'?<X size={16}/>:<AlertTriangle size={16}/>}{t(verdict!.zh,verdict!.en)}</p>
@@ -152,7 +185,7 @@ export default function IntelligencePanel({instrument,interval,analysis,forecast
 
     <div className="ai-block">
       <div className="aj-head">
-        <h3><Bot size={16}/>{t('AI 个股分析','AI stock analysis')}</h3>
+        <h3><Bot size={16}/>{t('AI 标的分析','AI analysis')}</h3>
         <button type="button" className="ai-settings-button" onClick={()=>settingsOpen?setSettingsOpen(false):openSettings()} aria-expanded={settingsOpen} title={t('AI 设置','AI settings')}><Settings2 size={15}/></button>
       </div>
       {config&&<p className="micro-copy">{t('模型：','Model: ')}{config.model}{config.fallbackModel?` → ${config.fallbackModel}`:''} · {config.hasKey?(config.keySource==='env'?t(`密钥来自环境变量 ${config.apiKeyEnv}`,`Key from ${config.apiKeyEnv}`):t('已保存密钥','Key saved')):t('未配置密钥','No API key')}</p>}
@@ -171,7 +204,7 @@ export default function IntelligencePanel({instrument,interval,analysis,forecast
       </form>}
       {configError&&<p className="ai-error">{configError}</p>}
       <button type="button" className="ai-run" disabled={running||!signal||signal.status==='unsupported'||!daily.data} onClick={()=>void runAnalysis()}>
-        {running?<><Loader2 size={15} className="spin"/>{t('分析中…（约 10–60 秒）','Analyzing… (10–60 s)')}</>:<><Sparkles size={15}/>{stored?t('重新分析','Analyze again'):t('AI 分析这只股票','Analyze with AI')}</>}
+        {running?<><Loader2 size={15} className="spin"/>{t('分析中…（约 10–60 秒）','Analyzing… (10–60 s)')}</>:<><Sparkles size={15}/>{stored?t('重新分析','Analyze again'):t('AI 分析这个标的','Analyze with AI')}</>}
       </button>
       {aiError&&<p className="ai-error">{aiError}</p>}
       {stored&&<div className="ai-result">
@@ -182,6 +215,13 @@ export default function IntelligencePanel({instrument,interval,analysis,forecast
             {typeof r.confidence==='number'&&<span className="ai-tag">{t('把握','Confidence')} {Math.round((r.confidence>1?r.confidence/100:r.confidence)*100)}%</span>}
           </div>
           {r.summary&&<p className="ai-summary">{r.summary}</p>}
+          {typeof r.distinctive==='string'&&r.distinctive&&<p className="ai-distinct"><b>{t('独特之处','What stands out')}</b>{r.distinctive}</p>}
+          {r.key_levels&&(strings(r.key_levels.support).length>0||strings(r.key_levels.resistance).length>0)&&<dl className="ai-levels">
+            {strings(r.key_levels.resistance).length>0&&<div className="res"><dt>{t('阻力','Resistance')}</dt><dd>{strings(r.key_levels.resistance).join('；')}</dd></div>}
+            {strings(r.key_levels.support).length>0&&<div className="sup"><dt>{t('支撑','Support')}</dt><dd>{strings(r.key_levels.support).join('；')}</dd></div>}
+          </dl>}
+          {r.scenarios&&(r.scenarios.bull||r.scenarios.bear)&&<div className="ai-scenarios">{([['bull',t('看多情景','Bull case')],['bear',t('看空情景','Bear case')]] as const).map(([k,label])=>{const sc=r.scenarios?.[k];return sc?<div key={k} className={k}>
+            <b>{label}</b>{sc.trigger&&<p><span>{t('触发','Trigger')}</span>{sc.trigger}</p>}{sc.target&&<p><span>{k==='bull'?t('目标','Target'):t('下看','Downside')}</span>{sc.target}</p>}{sc.reason&&<p className="why">{sc.reason}</p>}</div>:null;})}</div>}
           <dl className="ai-views">
             {r.volume_view&&<div><dt>{t('量能','Volume')}</dt><dd>{r.volume_view}</dd></div>}
             {r.bias_view&&<div><dt>{t('乖离','Bias')}</dt><dd>{r.bias_view}</dd></div>}
@@ -198,7 +238,7 @@ export default function IntelligencePanel({instrument,interval,analysis,forecast
         </>:<pre className="ai-raw">{stored.text}</pre>}
         <p className="micro-copy">{stored.model} · {new Date(stored.at).toLocaleString(language==='zh'?'zh-CN':'en-US')}{stored.signalTime&&signal?.signalTime&&stored.signalTime!==signal.signalTime?t(' · 基于较早的日线，建议重新分析',' · Based on older bars; analyze again'):''}</p>
       </div>}
-      <p className="micro-copy">{t('AI 结论仅供参考，不构成投资建议。分析时会把这只股票的日线、指标和信号结果发送给你配置的模型服务。','AI output is for reference only and is not investment advice. The stock’s bars, indicators and signal results are sent to the model service you configure.')}</p>
+      <p className="micro-copy">{t('AI 结论仅供参考，不构成投资建议。分析时会把这个标的的日线、指标和信号结果发送给你配置的模型服务。','AI output is for reference only and is not investment advice. The stock’s bars, indicators and signal results are sent to the model service you configure.')}</p>
     </div>
   </section>;
 }

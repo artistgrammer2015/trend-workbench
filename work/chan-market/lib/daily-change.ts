@@ -37,11 +37,11 @@ export function barIsoDate(time:number,market:keyof typeof ZONES):string {
  * - a later date (a new session the daily feed has not caught up with): compare with the latest daily close;
  * - an earlier date: the chart is behind, keep the daily figure (returns null).
  */
-export function rebaseDailyChange(daily:DailyChange,price:number,date:string,market:keyof typeof ZONES):DailyChange|null {
+export function rebaseDailyChange(daily:DailyChange,price:number,date:string,market:keyof typeof ZONES,time?:number):DailyChange|null {
   if(!Number.isFinite(price))return null;
   const dailyDate=barIsoDate(daily.time,market);
   if(date<dailyDate)return null;
   const later=date>dailyDate,prior=later?daily.price:daily.priorClose;
   if(!Number.isFinite(prior)||prior===0)return null;
-  return {value:(price-prior)/Math.abs(prior)*100,price,time:later?daily.time+86400:daily.time,priorTime:later?daily.time:daily.priorTime,priorClose:prior};
+  return {value:(price-prior)/Math.abs(prior)*100,price,time:later?(time??daily.time+86400):daily.time,priorTime:later?daily.time:daily.priorTime,priorClose:prior};
 }

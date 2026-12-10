@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { dirname, resolve, relative, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MarketError, getCandles, getOlderHistory, getWorkbenchLiveQuote, getJournalMinutes, getSpotFlow, getBattleTape, searchInstruments, parseMarket, parseSearchMarket, parseInterval, normalizeSymbol, latestHistoryGap, resetMarketNetworkFailures, getStockBond, getBreakingNews, createXFeedStore, XFeedConfigError } from './market-data.mjs';
+import { MarketError, getCandles, getOlderHistory, getWorkbenchLiveQuote, getJournalMinutes, getSpotFlow, getBattleTape, searchInstruments, parseMarket, parseSearchMarket, parseInterval, normalizeSymbol, latestHistoryGap, resetMarketNetworkFailures, getStockBond, getBreakingNews, getEconCalendar, parseCalendarMonth, getTgbPopularity, createXFeedStore, XFeedConfigError } from './market-data.mjs';
 import { createNetworkRouteMonitor } from './network-bootstrap.mjs';
 import { createHistoryCache } from './history-cache.mjs';
 import { createLlmService, LlmError } from './llm.mjs';
@@ -112,6 +112,11 @@ const server=http.createServer(async(req,res)=>{
     if(url.pathname==='/api/stock-bond')return json(res,200,await marketRequest(()=>getStockBond()));
     if(url.pathname==='/api/x-feed/config')return json(res,200,req.method==='POST'?await xFeed.saveConfig(await readJson(req)):await xFeed.getConfig());
     if(url.pathname==='/api/x-feed')return json(res,200,await xFeed.feed());
+    if(url.pathname==='/api/popularity')return json(res,200,await marketRequest(()=>getTgbPopularity()));
+    if(url.pathname==='/api/econ-calendar'){
+      let month;try{month=parseCalendarMonth(url.searchParams.get('month'));}catch(error){throw new MarketError(error.message,400);}
+      return json(res,200,await marketRequest(()=>getEconCalendar(month)));
+    }
     if(url.pathname==='/api/news')return json(res,200,await marketRequest(()=>getBreakingNews()));
     if(url.pathname==='/api/history')return json(res,200,await marketRequest(()=>archive.older(url.searchParams)));
     if(url.pathname==='/api/candles'||url.pathname==='/api/cached-candles'){

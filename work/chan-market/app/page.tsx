@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Megaphone, Search, ArrowUpRight, ArrowDownRight, ChevronDown, ChevronRight, RefreshCw, Star, X, Activity, Globe2, Layers3, Radio, Download, Upload, StepBack, StepForward, Play, Pause, RotateCcw, AlertTriangle, Check, BarChart3, Crosshair, CheckCircle2, Send, Maximize2, Minimize2, Sparkles, Scale, ArrowUpToLine } from 'lucide-react';
+import { Megaphone, CalendarDays, Flame, Search, ArrowUpRight, ArrowDownRight, ChevronDown, ChevronRight, RefreshCw, Star, X, Activity, Globe2, Layers3, Radio, Download, Upload, StepBack, StepForward, Play, Pause, RotateCcw, AlertTriangle, Check, BarChart3, Crosshair, CheckCircle2, Send, Maximize2, Minimize2, Sparkles, Scale, ArrowUpToLine } from 'lucide-react';
 import {parseCSV,serializeCSV} from '@/lib/csv';
 import TerminalChart, {priceText, type Layers} from '@/components/terminal-chart';
 import LinkedTimeframes from '@/components/linked-timeframes';
@@ -34,6 +34,10 @@ import {StockBondChart, StockBondDetail} from '@/components/stock-bond-view';
 import {useStockBond} from '@/hooks/use-stock-bond';
 import {XFeedPanel, XFeedRail} from '@/components/x-feed-view';
 import {useXFeed} from '@/hooks/use-x-feed';
+import {EconCalendarPanel, EconCalendarRail, calendarToday, type CalFilter} from '@/components/econ-calendar-view';
+import {useEconCalendar} from '@/hooks/use-econ-calendar';
+import {PopularityPanel, PopularityRail} from '@/components/popularity-view';
+import {usePopularity} from '@/hooks/use-popularity';
 import {IntradayChart} from '@/components/intraday-chart';
 import {StrategyTicker} from '@/components/strategy-ticker';
 import {mergeWatchlists, moveInstrument, parseWatchlistFile, serializeWatchlist} from '@/lib/watchlist-file';
@@ -169,9 +173,14 @@ function HomeContent(){
   const [stockBondOpen,setStockBondOpenRaw]=useState(false),stockBond=useStockBond(stockBondOpen);
   const [xFeedOpen,setXFeedOpenRaw]=useState(false),xFeed=useXFeed();
   const [intraday,setIntraday]=useState(false);
-  // The two side views share the main area: opening one closes the other.
-  const setStockBondOpen=(v:boolean|((p:boolean)=>boolean))=>setStockBondOpenRaw(p=>{const n=typeof v==='function'?v(p):v;if(n)setXFeedOpenRaw(false);return n;});
-  const setXFeedOpen=(v:boolean|((p:boolean)=>boolean))=>setXFeedOpenRaw(p=>{const n=typeof v==='function'?v(p):v;if(n)setStockBondOpenRaw(false);return n;});
+  const [calendarOpen,setCalendarOpenRaw]=useState(false),[calMonth,setCalMonth]=useState(()=>calendarToday().slice(0,7)),[calDay,setCalDay]=useState(()=>calendarToday()),[calFilter,setCalFilter]=useState<CalFilter>('all');
+  const calendar=useEconCalendar(calMonth,calendarOpen);
+  const [popularityOpen,setPopularityOpenRaw]=useState(false),popularity=usePopularity(popularityOpen);
+  // The side views share the main area: opening one closes the others.
+  type Toggle=boolean|((p:boolean)=>boolean);
+  const sideViews=[setStockBondOpenRaw,setXFeedOpenRaw,setCalendarOpenRaw,setPopularityOpenRaw];
+  const exclusive=(own:typeof setStockBondOpenRaw)=>(v:Toggle)=>own(p=>{const n=typeof v==='function'?v(p):v;if(n)sideViews.forEach(set=>{if(set!==own)set(false);});return n;});
+  const setStockBondOpen=exclusive(setStockBondOpenRaw),setXFeedOpen=exclusive(setXFeedOpenRaw),setCalendarOpen=exclusive(setCalendarOpenRaw),setPopularityOpen=exclusive(setPopularityOpenRaw);
   const [dragId,setDragId]=useState<string|null>(null),[dropAt,setDropAt]=useState<{id:string;place:'before'|'after'}|null>(null);
   // Collapsed by default so the watchlist has room; an explicit expand is remembered.
   const [marketNavOpen,setMarketNavOpen]=useState(false);
@@ -347,7 +356,7 @@ function HomeContent(){
   const rowDaily=(i:Instrument)=>`${i.market}:${i.symbol}`===selectedKey&&selectedDaily?selectedDaily:dailyChanges.get(`${i.market}:${i.symbol}`);
   const analysisTabs=<div className="analysis-tabs" role="tablist" aria-label={t('分析视图','Analysis views')}>{([['judge',t('综合判断','Combined assessment')],['ai',t('智能分析','Smart analysis')]] as const).map(([id,label])=><button type="button" role="tab" key={id} aria-selected={analysisTab===id} className={analysisTab===id?'active':''} onClick={()=>setAnalysisTab(id)}>{label}</button>)}</div>;
   function choose(i:Instrument){
-    setStockBondOpen(false);setXFeedOpen(false);
+    setStockBondOpen(false);setXFeedOpen(false);setCalendarOpen(false);setPopularityOpen(false);
     cancelPendingImport();
     if(imported||i.market!==selected.market||i.symbol!==selected.symbol)chartFeed.cancel();
     setImported(false);setSelected(i);setMarket(i.market);setSearchOpen(false);setQuery('');
@@ -434,6 +443,8 @@ function HomeContent(){
       {marketNavOpen&&<div id="market-menu" className="market-menu">{MARKETS.map(m=><button key={m.id} className={market===m.id?'active':''} onClick={()=>switchMarket(m.id)}><span className="market-icon">{MARKET_ICON[m.id]}</span><span>{t(m.title,m.en)}<small>{m.en}</small></span>{market===m.id&&<span className="active-marker"/>}</button>)}</div>}
       <button type="button" className={`stock-bond-link${stockBondOpen?' active':''}`} aria-pressed={stockBondOpen} onClick={()=>setStockBondOpen(v=>!v)}><Scale size={15}/>{t('股债对比','Stocks vs bonds')}{stockBond.data&&<small>{t('分位','Pctl')} {Math.round(stockBond.data.percentile)}%</small>}</button>
       <button type="button" className={`stock-bond-link x-feed-link${xFeedOpen?' active':''}`} aria-pressed={xFeedOpen} onClick={()=>setXFeedOpen(v=>!v)}><Megaphone size={15}/>{t('大V动态','Influencers')}{xFeed.unread>0&&!xFeedOpen?<small className="x-feed-badge">{xFeed.unread>99?'99+':xFeed.unread}</small>:xFeed.feed?.accounts.some(a=>!a.ok)?<small>{t('部分失败','Partial')}</small>:null}</button>
+      <button type="button" className={`stock-bond-link x-feed-link${calendarOpen?' active':''}`} aria-pressed={calendarOpen} onClick={()=>setCalendarOpen(v=>!v)}><CalendarDays size={15}/>{t('财经日历','Calendar')}{(()=>{const n=calendar.data?.events.filter(e=>e.importance===3&&e.start<=calendarToday()&&e.end>=calendarToday()).length;return n?<small>{t(`重大 ${n}`,`${n} major`)}</small>:null;})()}</button>
+      <button type="button" className={`stock-bond-link x-feed-link${popularityOpen?' active':''}`} aria-pressed={popularityOpen} onClick={()=>setPopularityOpen(v=>!v)}><Flame size={15}/>{t('人气榜','Popularity')}{popularity.board?.items[0]&&<small>{popularity.board.items[0].name}</small>}</button>
       <div className="sidebar-tabs"><button className={watchTab==='favorites'?'active':''} onClick={()=>setWatchTab('favorites')}>{t("我的自选 ","Watchlist ")}<span>{watchlist.length}</span></button><button className={watchTab==='all'?'active':''} onClick={()=>setWatchTab('all')}>{t("常用标的","Popular")}</button></div>
       {watchTab==='favorites'&&<div className="watch-subtabs" role="tablist" aria-label={t('自选分类','Watchlist categories')}>{WATCH_GROUPS.map(g=><button key={g.id} role="tab" aria-selected={favMarket===g.id} className={favMarket===g.id?'active':''} onClick={()=>setFavMarket(g.id)} title={t(g.title,g.en)} aria-label={t(g.title,g.en)}>{MARKET_ICON[g.id]}</button>)}</div>}
       <div className="watch-list">{watchRows.map((i,k)=><div className={`watch-row ${selected.id===i.id?'selected':''}${dragId===i.id?' dragging':''}${dropAt?.id===i.id?` drop-${dropAt.place}`:''}`} key={i.id} {...(canReorder?{draggable:true,onDragStart:(e:React.DragEvent)=>{setDragId(i.id);e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',i.id);},onDragOver:(e:React.DragEvent<HTMLDivElement>)=>{if(!dragId||dragId===i.id)return;e.preventDefault();e.dataTransfer.dropEffect='move';const r=e.currentTarget.getBoundingClientRect();const place=e.clientY<r.top+r.height/2?'before':'after';if(dropAt?.id!==i.id||dropAt.place!==place)setDropAt({id:i.id,place});},onDragLeave:(e:React.DragEvent<HTMLDivElement>)=>{if(!e.currentTarget.contains(e.relatedTarget as Node))setDropAt(d=>d?.id===i.id?null:d);},onDrop:(e:React.DragEvent)=>{e.preventDefault();if(dragId&&dropAt)reorderWatch(dragId,dropAt.id,dropAt.place);setDragId(null);setDropAt(null);},onDragEnd:()=>{setDragId(null);setDropAt(null);},title:t('拖动可调整顺序（也可用 Alt+↑/↓）','Drag to reorder (or Alt+↑/↓)')}:{})}><button onClick={()=>choose(i)} onKeyDown={canReorder?e=>{if(!e.altKey||(e.key!=='ArrowUp'&&e.key!=='ArrowDown'))return;e.preventDefault();const n=watchRows[k+(e.key==='ArrowUp'?-1:1)];if(n)reorderWatch(i.id,n.id,e.key==='ArrowUp'?'before':'after');}:undefined}><span className={`asset-symbol ${i.market}`}>{i.symbol==='BTCUSDT'?'₿':i.symbol==='ETHUSDT'?'Ξ':i.symbol.slice(0,1)}</span><span><b>{displaySymbol(i.symbol)}</b><small>{instrumentName(i.name)}</small>{(()=>{const c=rowDaily(i);return <span className="watch-quote" title={c?t(`最新价与日涨跌幅：${barDate(c.time,i.market)} 较 ${barDate(c.priorTime,i.market)} 收盘`,`Latest price and daily change: ${barDate(c.time,i.market)} vs ${barDate(c.priorTime,i.market)} close`):t('报价加载中','Loading quote')}><em>{c?priceText(c.price):'—'}</em>{c&&<i className={c.value>=0?'positive':'negative'}>{formatChange(c.value)}</i>}</span>;})()}</span></button><button className="watch-star" onClick={()=>star(i)} title={watchlist.some(w=>w.id===i.id)?t('移出自选','Remove from watchlist'):t('加入自选','Add to watchlist')} aria-label={`${watchlist.some(w=>w.id===i.id)?t('移出自选','Remove from watchlist'):t('加入自选','Add to watchlist')} ${i.symbol}`}><Star size={12} fill={watchlist.some(w=>w.id===i.id)?'currentColor':'none'}/></button>{canReorder&&k>0&&<button className="watch-pin" onClick={()=>pinWatch(i.id)} title={t('置顶','Move to top')} aria-label={`${t('置顶','Move to top')} ${i.symbol}`}><ArrowUpToLine size={13}/></button>}</div>)}{!watchRows.length&&<p className="empty-watch">{watchTab==='favorites'&&watchlist.length?t("这个分类还没有自选。搜索标的后点星号加入。","No saved symbols in this category yet. Search and star one to add it."):t("搜索标的后点星号，建立你的观察列表。","Search for an instrument and star it to build your watchlist.")}</p>}</div>
@@ -441,7 +452,13 @@ function HomeContent(){
     </aside>
     <main className="workspace">
       <div className="workspace-grid">
-        {xFeedOpen?<>
+        {popularityOpen?<>
+          <section className="chart-panel panel stock-bond-panel"><PopularityPanel board={popularity.board} error={popularity.error} loading={popularity.loading} onReload={()=>void popularity.reload()} onClose={()=>setPopularityOpen(false)} onOpen={choose} starred={id=>watchlist.some(w=>w.id===id)} onStar={star}/></section>
+          <PopularityRail board={popularity.board}/>
+        </>:calendarOpen?<>
+          <section className="chart-panel panel stock-bond-panel"><EconCalendarPanel month={calMonth} onMonth={setCalMonth} data={calendar.data} error={calendar.error} loading={calendar.loading} selected={calDay} onSelect={setCalDay} filter={calFilter} onFilter={setCalFilter} onReload={()=>void calendar.reload()} onClose={()=>setCalendarOpen(false)}/></section>
+          <EconCalendarRail data={calendar.data} selected={calDay}/>
+        </>:xFeedOpen?<>
           <section className="chart-panel panel stock-bond-panel"><XFeedPanel feed={xFeed.feed} error={xFeed.error} loading={xFeed.loading} seen={xFeed.seen} onReload={()=>void xFeed.reload()} onSeen={xFeed.markSeen} onClose={()=>setXFeedOpen(false)}/></section>
           <XFeedRail feed={xFeed.feed} onSaved={()=>void xFeed.reload()}/>
         </>:stockBondOpen?<>

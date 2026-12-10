@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {barDate,dailyChange,dailyChangeDetail,formatChange} from '../lib/daily-change.ts';
+import {barDate,dailyChange,dailyChangeDetail,formatChange,rebaseDailyChange} from '../lib/daily-change.ts';
 
 const bar=(time:number,close:number)=>({time,open:close,high:close,low:close,close,volume:1});
 
@@ -42,4 +42,12 @@ test('the selected row re-bases the daily change on the chart price by trading d
   // The chart is behind the daily feed: keep the daily figure.
   assert.equal(rebaseDailyChange(daily, 50, '2026-12-08', 'cn'), null);
   assert.equal(rebaseDailyChange({ ...daily, priorClose: 0 }, 50, '2026-12-09', 'cn'), null);
+});
+
+test('rebaseDailyChange uses the fresher bar time for a new session (Monday after a Friday bar)', () => {
+  const fri = Date.UTC(2026, 11, 4, 1, 30) / 1000, thu = fri - 86400, mon = Date.UTC(2026, 11, 7, 2, 0) / 1000;
+  const r = rebaseDailyChange({ value: 1, price: 50, time: fri, priorTime: thu, priorClose: 49.5 }, 51, '2026-12-07', 'cn', mon)!;
+  assert.equal(r.time, mon);
+  assert.equal(r.priorTime, fri);
+  assert.equal(r.value.toFixed(2), '2.00');
 });

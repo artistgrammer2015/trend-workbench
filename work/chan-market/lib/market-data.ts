@@ -8,9 +8,12 @@ export { latestHistoryGap } from './history-gaps.ts';
 export { getJournalMinutes } from './journal-minute-feed.ts';
 export { getStockBond } from './stock-bond.ts';
 export { getBreakingNews } from './breaking-news.ts';
+export { getEconCalendar, parseCalendarMonth } from './econ-calendar.ts';
+export { getTgbPopularity } from './tgb-popularity.ts';
 export { createXFeedStore, XFeedConfigError } from './x-feed-store.ts';
 import { aggregateEquityFourHour } from './equity-four-hour.ts';
 import { equityExchangeClock, equitySessionOn } from './equity-calendar.ts';
+import { todayBarFromIntraday } from './today-bar.ts';
 import { candleAvailableAt } from './timeframe-context.ts';
 import { chooseEquityHistory } from './equity-history.ts';
 import { withHistoryCoverage } from './history-coverage.ts';
@@ -671,6 +674,26 @@ async function usEastmoneyCandles(symbol: string, interval: Interval, limit: num
   return {instrument:instrument('us',symbol,result.name||metadata.name,metadata.exchange,'USD'),interval,candles,source:'东方财富 美股网页行情（备用） · push2his.eastmoney.com',asOf:new Date(now*1000).toISOString(),delayNotice:'延迟行情，非交易所直连 · America/New_York正常交易时段 · 分钟K线为周期结束',adjustment:'不复权（原始价格）；成交量单位：股',warnings,availableIntervals:AVAILABLE_INTERVALS.us};
 }
 async function cnCandles(symbol: string, interval: Interval, limit: number): Promise<MarketData> {
+  const data = await cnCandleSources(symbol, interval, limit);
+  return interval === '1d' ? withTodayDailyBar(data, symbol) : data;
+}
+/** Append today's daily bar built from today's minute bars when the daily feed has not published it yet. */
+async function withTodayDailyBar(data: MarketData, symbol: string): Promise<MarketData> {
+  const now = Math.floor(Date.now() / 1000);
+  const last = data.candles.at(-1);
+  if (!last || equityExchangeClock('cn', last.time).date >= equityExchangeClock('cn', now).date) return data;
+  for (const interval of ['1m', '5m'] as const) {
+    try {
+      const intraday = await cnSinaCandles(symbol, interval, 300);
+      const bar = todayBarFromIntraday('cn', data.candles, intraday.candles, now);
+      if (!bar) continue;
+      return { ...data, candles: [...data.candles.slice(data.candles.length >= 1000 ? 1 : 0), bar],
+        warnings: [...data.warnings, `日线源尚未发布今日K线，今日日K由新浪${interval === '1m' ? '1分钟' : '5分钟'}线合成。`] };
+    } catch { /* try the next interval; otherwise keep the feed's own bars */ }
+  }
+  return data;
+}
+async function cnCandleSources(symbol: string, interval: Interval, limit: number): Promise<MarketData> {
   const fallbacks = isCalendarBar(interval) && !symbol.endsWith('.BJ') ? [cnTencentCandles,cnSinaCandles] : [cnSinaCandles,cnTencentCandles];
   return selectStockHistory([
     ...(cnEastmoneyUnavailableUntil > Date.now() ? [] : [async () => {

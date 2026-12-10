@@ -6,6 +6,10 @@ import {useLanguage} from '@/lib/language';
 import type {XAccountStatus, XFeed, XPost} from '@/lib/x-feed';
 
 type Lang=(zh:string,en:string)=>string;
+/** How an account entry reads: X handles as @name, 淘股吧 users as 淘股吧·ID. */
+const accountLabel=(a:string)=>a.startsWith('tgbr:')?`淘股吧跟帖·${a.slice(5)}`:a.startsWith('tgb:')?`淘股吧·${a.slice(4)}`:`@${a}`;
+const accountInput=(a:string)=>/^tgbr?:/.test(a)?a:`@${a}`;
+const chipName=(a:{handle:string;name:string})=>a.handle.startsWith('tgbr:')?`${a.name}·跟帖`:a.name;
 const stamp=(time:number)=>new Date(time*1000).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false});
 function ago(time:number,t:Lang,now=Date.now()/1000){
   const s=Math.max(0,now-time);
@@ -40,8 +44,8 @@ export function XFeedPanel({feed,error,loading,seen,onReload,onSeen,onClose}:{fe
     </header>
     <nav className="xf-chips" aria-label={t('按账号筛选','Filter by account')}>
       <button type="button" className={who==='all'?'active':''} onClick={()=>setWho('all')}>{t('全部','All')}</button>
-      {accounts.map(a=><button type="button" key={a.handle} className={`${who===a.handle?'active':''}${a.ok?'':' failed'}`} onClick={()=>setWho(a.handle)} title={a.error||`@${a.handle}`}>
-        <Avatar src={a.avatar} name={a.name} size={18}/>{a.name}</button>)}
+      {accounts.map(a=><button type="button" key={a.handle} className={`${who===a.handle?'active':''}${a.ok?'':' failed'}`} onClick={()=>setWho(a.handle)} title={a.error||accountLabel(a.handle)}>
+        <Avatar src={a.avatar} name={a.name} size={18}/>{chipName(a)}</button>)}
     </nav>
     {error&&!feed&&<p className="xf-empty">{t('加载失败：','Failed: ')}{error}</p>}
     {feed&&!feed.configured&&<p className="xf-empty">{t('尚未配置 RSSHub，请在右侧填写地址和访问密钥。','RSSHub is not configured yet; fill in the address and access key on the right.')}</p>}
@@ -58,11 +62,12 @@ function PostCard({post:p,fresh,t}:{post:XPost;fresh:boolean;t:Lang}){
     <Avatar src={p.avatar} name={p.name}/>
     <div className="xf-body">
       <div className="xf-meta">
-        <b>{p.name}</b><span>@{p.handle}</span><span>·</span><time dateTime={new Date(p.time*1000).toISOString()} title={stamp(p.time)}>{ago(p.time,t)}</time>
+        <b>{p.name}</b>{p.source==='tgb'?<span className="xf-src tgb">{t('淘股吧','Taoguba')}</span>:p.source==='tgbr'?<span className="xf-src tgb">{t('淘股吧跟帖','Taoguba reply')}</span>:<span>@{p.handle}</span>}<span>·</span><time dateTime={new Date(p.time*1000).toISOString()} title={stamp(p.time)}>{ago(p.time,t)}</time>
         {fresh&&<em>{t('新','NEW')}</em>}
         {p.retweet&&<i><Repeat2 size={13}/>{t('转推','Repost')}</i>}{p.reply&&<i><Reply size={13}/>{t('回复','Reply')}</i>}
-        <a href={p.link} target="_blank" rel="noopener noreferrer" title={t('在 X 打开原帖','Open on X')}><ExternalLink size={13}/>{t('原帖','Open')}</a>
+        <a href={p.link} target="_blank" rel="noopener noreferrer" title={p.source!=='x'?t('在淘股吧打开原文','Open on Taoguba'):t('在 X 打开原帖','Open on X')}><ExternalLink size={13}/>{t('原帖','Open')}</a>
       </div>
+      {p.title&&<h3 className="xf-post-title">{p.title}</h3>}
       <p className={`xf-text${long&&!expanded?' clamped':''}`}>{p.text}</p>
       {long&&<button type="button" className="xf-more" onClick={()=>setExpanded(v=>!v)}>{expanded?t('收起','Less'):t('展开全文','Show more')}</button>}
       {p.images.length>0&&<a className={`xf-media n${p.images.length}`} href={p.link} target="_blank" rel="noopener noreferrer">
@@ -79,14 +84,14 @@ export function XFeedRail({feed,onSaved}:{feed:XFeed|null;onSaved:()=>void}){
   const {t}=useLanguage();
   const [cfg,setCfg]=useState<PublicConfig|null>(null);
   const [url,setUrl]=useState(''),[key,setKey]=useState(''),[accounts,setAccounts]=useState(''),[msg,setMsg]=useState(''),[busy,setBusy]=useState(false);
-  useEffect(()=>{void (async()=>{try{const r=await fetch('/api/x-feed/config');const v=await r.json();if(r.ok){setCfg(v);setUrl(v.rsshubUrl);setAccounts(v.accounts.map((a:string)=>'@'+a).join('\n'));}}catch{}})();},[]);
+  useEffect(()=>{void (async()=>{try{const r=await fetch('/api/x-feed/config');const v=await r.json();if(r.ok){setCfg(v);setUrl(v.rsshubUrl);setAccounts(v.accounts.map(accountInput).join('\n'));}}catch{}})();},[]);
   async function save(){
     setBusy(true);setMsg('');
     try{
       const body={rsshubUrl:url,accounts:accounts.split(/[\s,，]+/).filter(Boolean),...(key.trim()?{accessKey:key.trim()}:{})};
       const r=await fetch('/api/x-feed/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
       const v=await r.json();if(!r.ok)throw new Error(v.error||`HTTP ${r.status}`);
-      setCfg(v);setKey('');setAccounts(v.accounts.map((a:string)=>'@'+a).join('\n'));setMsg(t('已保存，正在刷新…','Saved; refreshing…'));onSaved();
+      setCfg(v);setKey('');setAccounts(v.accounts.map(accountInput).join('\n'));setMsg(t('已保存，正在刷新…','Saved; refreshing…'));onSaved();
     }catch(e){setMsg(e instanceof Error?e.message:t('保存失败','Save failed'));}
     finally{setBusy(false);}
   }
@@ -95,20 +100,20 @@ export function XFeedRail({feed,onSaved}:{feed:XFeed|null;onSaved:()=>void}){
       <h2>{t('账号状态','Accounts')}</h2>
       <ul className="xf-status">{(feed?.accounts??[]).map((a:XAccountStatus)=><li key={a.handle}>
         <Avatar src={a.avatar} name={a.name} size={26}/>
-        <div><b>{a.name}</b><small>@{a.handle}</small></div>
+        <div><b>{chipName(a)}</b><small>{accountLabel(a.handle)}</small></div>
         <span className={a.ok?'ok':'bad'} title={a.error||''}>{a.ok?(a.latest?ago(a.latest,t):t('无帖子','No posts')):(a.stale?t('旧数据','Stale'):t('失败','Failed'))}</span>
       </li>)}</ul>
-      {feed?.accounts.some(a=>!a.ok)&&<p className="xf-note">{feed.accounts.filter(a=>!a.ok).map(a=>`@${a.handle}：${a.error}`).join('；')}</p>}
+      {feed?.accounts.some(a=>!a.ok)&&<p className="xf-note">{feed.accounts.filter(a=>!a.ok).map(a=>`${accountLabel(a.handle)}：${a.error}`).join('；')}</p>}
     </section>
     <section className="panel xf-card">
       <h2>{t('设置','Settings')}</h2>
-      <label>{t('关注账号（每行一个）','Accounts (one per line)')}<textarea rows={6} value={accounts} onChange={e=>setAccounts(e.target.value)} spellCheck={false}/></label>
+      <label>{t('关注账号（每行一个；X 填 @用户名，淘股吧发帖填 tgb:用户ID，跟帖填 tgbr:用户ID，也可直接粘贴链接）','Accounts (one per line; X as @handle, Taoguba posts as tgb:userID, replies as tgbr:userID, or paste a link)')}<textarea rows={6} value={accounts} onChange={e=>setAccounts(e.target.value)} spellCheck={false}/></label>
       <label>{t('RSSHub 地址','RSSHub address')}<input value={url} onChange={e=>setUrl(e.target.value)} placeholder="http://host:1200" spellCheck={false}/></label>
       <label>{t('访问密钥','Access key')}<span className="xf-keystate">{cfg?.hasKey?t('已保存（不显示）','Saved (hidden)'):t('未设置','Not set')}</span>
         <input type="password" value={key} onChange={e=>setKey(e.target.value)} placeholder={cfg?.hasKey?t('留空则保持不变','Leave blank to keep'):''} autoComplete="off"/></label>
       <button type="button" className="xf-save" onClick={save} disabled={busy}><Save size={14}/>{t('保存','Save')}</button>
       {msg&&<p className="xf-note">{msg}<button type="button" onClick={()=>setMsg('')} aria-label={t('关闭','Close')}><X size={12}/></button></p>}
-      <p className="xf-note">{t('数据来自你自建的 RSSHub；密钥只保存在本机配置文件，不会发送到页面。','Data comes from your self-hosted RSSHub; the key stays in a local config file and is never sent to the page.')}</p>
+      <p className="xf-note">{t('数据来自你自建的 RSSHub（X 每分钟、淘股吧每10分钟更新）；密钥只保存在本机配置文件，不会发送到页面。','Data comes from your self-hosted RSSHub; the key stays in a local config file and is never sent to the page.')}</p>
     </section>
   </aside>;
 }
