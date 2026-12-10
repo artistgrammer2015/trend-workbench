@@ -562,7 +562,7 @@ html[lang=en] .topbar .brand b { font-size: 18px; letter-spacing: 0; }
 .xf-save{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;padding:8px;border-radius:6px;background:var(--green-bg);border:1px solid var(--green-edge);color:var(--green);font-weight:600;font-size:13px}.xf-save:disabled{opacity:.6}
 .xf-note{display:flex;gap:6px;justify-content:space-between;margin-top:10px;font-size:11px;line-height:1.6;color:var(--muted-foreground)}.xf-note button{display:flex;color:var(--muted-foreground)}
 /* 分时 */
-.intraday-chart{display:flex;flex-direction:column;height:clamp(420px,62vh,760px);border-top:1px solid var(--border)}
+.intraday-chart{display:flex;flex-direction:column;height:clamp(600px,calc(62dvh + 240px),1080px);border-top:1px solid var(--border)}
 .intraday-legend{display:flex;flex-wrap:wrap;gap:6px 16px;padding:10px 16px;font-size:12px;font-family:var(--mono);color:var(--muted-foreground)}.intraday-legend b{margin-left:5px;font-weight:600;color:var(--foreground)}.intraday-legend .avg b{color:var(--gold)}
 .intraday-plot{flex:1;min-height:0;position:relative}.intraday-plot svg{display:block;cursor:crosshair}
 .intraday-grid{stroke:var(--border);stroke-width:1}.intraday-base{stroke:var(--muted-foreground);stroke-dasharray:4 4;stroke-width:1}
@@ -660,3 +660,5 @@ html[lang=en] .topbar .brand b { font-size: 18px; letter-spacing: 0; }
 .cal-time.none{font-family:inherit;font-weight:400;color:var(--muted-foreground);background:none;padding:0}
 .cal-item.lv3 .cal-time:not(.none){background:var(--bench-down-badge,#c8323f);color:#fff}
 .cal-span{color:var(--secondary)!important}
+
+.chart-panel.chart-focused .intraday-chart{height:clamp(600px,calc(100dvh - 120px),1240px)}

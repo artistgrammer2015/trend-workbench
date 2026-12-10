@@ -56,7 +56,7 @@ export function IntradayChart({market,symbol}:{market:Market;symbol:string}){
   const view=useMemo(()=>feed?buildIntraday(market,feed.minutes,feed.daily):null,[feed,market]);
 
   const pad={l:64,r:62,t:14,b:24},gap=10;
-  const W=size.w,H=size.h,plotW=Math.max(0,W-pad.l-pad.r),volH=view?.hasVolume?Math.max(50,Math.round((H-pad.t-pad.b)*0.24)):0;
+  const W=size.w,H=size.h,plotW=Math.max(0,W-pad.l-pad.r),volH=view?.hasVolume?Math.max(60,Math.round((H-pad.t-pad.b)*0.2)):0;
   const priceH=Math.max(0,H-pad.t-pad.b-(volH?volH+gap:0));
   const bounds=view?intradayBounds(view):{min:0,max:1};
   const base=view?.prevClose??(bounds.min+bounds.max)/2;
