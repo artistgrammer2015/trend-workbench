@@ -664,3 +664,10 @@ html[lang=en] .topbar .brand b { font-size: 18px; letter-spacing: 0; }
 .chart-panel.chart-focused .intraday-chart{height:clamp(600px,calc(100dvh - 120px),1240px)}
 .strategy-ticker-track span{text-overflow:clip}.strategy-ticker-track em{display:inline-block;font-style:normal;white-space:nowrap}
 @media(prefers-reduced-motion:reduce){.strategy-ticker-track em{transition:none!important}}
+/* Selected watchlist row: a dark-red frame, left bar and tinted background that stand out in every theme. */
+html{--watch-pick:#a8202f;--watch-pick-bg:color-mix(in srgb,var(--watch-pick) 13%,var(--card,#fff))}
+html[data-workbench-theme="tradingview"],html[data-workbench-theme="amethyst"]{--watch-pick:#f0606d;--watch-pick-bg:color-mix(in srgb,var(--watch-pick) 20%,var(--card,#111))}
+.watch-row.selected{background:var(--watch-pick-bg)!important;border:1.5px solid var(--watch-pick)!important;box-shadow:inset 4px 0 0 var(--watch-pick)}
+.watch-row.selected b,.watch-row.selected small{color:var(--watch-pick)!important}
+.watch-row.selected b{font-weight:600}
+.watch-row.selected:hover{background:color-mix(in srgb,var(--watch-pick) 18%,var(--card,#fff))!important}

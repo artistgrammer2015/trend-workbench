@@ -521,7 +521,10 @@ async function usCandles(symbol: string, interval: Interval, limit: number): Pro
     }]),
     () => usEastmoneyCandles(symbol,interval,limit),
   ];
-  return selectStockHistory(candidates);
+  const data = await selectStockHistory(candidates);
+  return interval === '1d' ? withTodayDailyBar(data, 'us', [
+    ...(yahooUnavailableUntil>Date.now() ? [] : [{ label: 'Yahoo 5分钟线', load: () => yahooCandles(symbol,'5m',200) }]),
+  ]) : data;
 }
 /** All searched stocks use the same source-quality policy. Select one whole
  * response, prioritising current coverage and then usable history depth. */
@@ -675,21 +678,25 @@ async function usEastmoneyCandles(symbol: string, interval: Interval, limit: num
 }
 async function cnCandles(symbol: string, interval: Interval, limit: number): Promise<MarketData> {
   const data = await cnCandleSources(symbol, interval, limit);
-  return interval === '1d' ? withTodayDailyBar(data, symbol) : data;
+  return interval === '1d' ? withTodayDailyBar(data, 'cn', [
+    { label: '新浪1分钟线', load: () => cnSinaCandles(symbol, '1m', 300) },
+    { label: '新浪5分钟线', load: () => cnSinaCandles(symbol, '5m', 300) },
+  ]) : data;
 }
-/** Append today's daily bar built from today's minute bars when the daily feed has not published it yet. */
-async function withTodayDailyBar(data: MarketData, symbol: string): Promise<MarketData> {
+/** Append today's daily bar built from today's minute bars when the daily feed has not published it yet
+ * (Sina A股 daily lags until after the close; Yahoo sometimes returns today's daily row with empty OHLC). */
+async function withTodayDailyBar(data: MarketData, market: 'cn' | 'us', sources: { label: string; load: () => Promise<MarketData> }[]): Promise<MarketData> {
   const now = Math.floor(Date.now() / 1000);
   const last = data.candles.at(-1);
-  if (!last || equityExchangeClock('cn', last.time).date >= equityExchangeClock('cn', now).date) return data;
-  for (const interval of ['1m', '5m'] as const) {
+  if (!last || equityExchangeClock(market, last.time).date >= equityExchangeClock(market, now).date) return data;
+  for (const source of sources) {
     try {
-      const intraday = await cnSinaCandles(symbol, interval, 300);
-      const bar = todayBarFromIntraday('cn', data.candles, intraday.candles, now);
+      const intraday = await source.load();
+      const bar = todayBarFromIntraday(market, data.candles, intraday.candles, now);
       if (!bar) continue;
       return { ...data, candles: [...data.candles.slice(data.candles.length >= 1000 ? 1 : 0), bar],
-        warnings: [...data.warnings, `日线源尚未发布今日K线，今日日K由新浪${interval === '1m' ? '1分钟' : '5分钟'}线合成。`] };
-    } catch { /* try the next interval; otherwise keep the feed's own bars */ }
+        warnings: [...data.warnings, `日线源尚未提供今日K线，今日日K由${source.label}合成。`] };
+    } catch { /* try the next source; otherwise keep the feed's own bars */ }
   }
   return data;
 }

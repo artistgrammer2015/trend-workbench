@@ -255,6 +255,8 @@ export default function TerminalChart({candles:loaded, liveBar, snapshotCandles=
   const hoverPrice=hover&&selected&&hover.y>=TOP&&hover.y<=TOP+PH
     ?hi-(hover.y-TOP)/PH*(hi-lo):null;
   const hoverPriceLabel=hoverPrice===null?'':priceText(hoverPrice);
+  const hoverStamp=selected?stamp(selected.time,true,interval,locale):'';
+  const hoverStampW=Math.max(96,Math.ceil(Array.from(hoverStamp).reduce((n,c)=>n+(c.charCodeAt(0)>255?12:7.2),0))+20);
   const hoverPriceFontSize=Math.min(13,(RIGHT-16)/Math.max(1,hoverPriceLabel.length*.62));
   const selectedMacd=analysis?.macd.find(m=>m.time===candles[selectedIndex]?.time);
   const conditionIndex=candles.findLastIndex(c=>c.closed!==false);
@@ -462,7 +464,7 @@ export default function TerminalChart({candles:loaded, liveBar, snapshotCandles=
       {macd.map(m=><rect key={m.time} x={x(candleIndices.get(m.time)!)-Math.max(1,step*.55)/2} y={Math.min(my(m.hist),MID)} width={Math.max(1,step*.55)} height={Math.max(.4,Math.abs(my(m.hist)-MID))} fill={m.hist>=0?'var(--chart-long)':'var(--chart-short)'} opacity=".65"/>)}
       <polyline points={macd.map(m=>`${x(candleIndices.get(m.time)!)},${my(m.dif)}`).join(' ')} stroke="var(--chart-macd-fast)" fill="none" strokeWidth="1"/><polyline points={macd.map(m=>`${x(candleIndices.get(m.time)!)},${my(m.dea)}`).join(' ')} stroke="var(--chart-macd-slow)" fill="none" strokeWidth="1"/>
       {hover&&selected&&<g pointerEvents="none">
-        <line x1={x(hover.index)} x2={x(hover.index)} y1={TOP} y2={H-28} stroke="var(--chart-cross-line)" strokeWidth=".7" strokeDasharray="3 3"/>
+        <line x1={x(hover.index)} x2={x(hover.index)} y1={24} y2={H-29} stroke="var(--chart-cross-line)" strokeWidth=".7" strokeDasharray="3 3"/>
         {hoverPrice!==null&&<>
           <line x1={LEFT} x2={plotEnd} y1={hover.y} y2={hover.y} stroke="var(--chart-cross-line)" strokeWidth=".8" strokeDasharray="3 3"/>
           <g data-testid="chart-crosshair-price" role="group" aria-label={`${t('十字线价格','Crosshair price')} ${hoverPriceLabel}`}>
@@ -470,8 +472,10 @@ export default function TerminalChart({candles:loaded, liveBar, snapshotCandles=
             <text x={W-RIGHT+8} y={hover.y+4.5} fill="var(--chart-inverse-ink)" fontSize={hoverPriceFontSize} fontWeight="600" fontFamily="monospace">{hoverPriceLabel}</text>
           </g>
         </>}
-        <rect x={Math.max(0,Math.min(W-184,x(hover.index)-92))} y={H-29} width="184" height="26" fill="var(--chart-cross-bg)" rx="3"/>
-        <text x={Math.max(92,Math.min(W-92,x(hover.index)))} y={H-12} fill="var(--chart-inverse-ink)" fontSize="12" textAnchor="middle">{stamp(selected.time,true,interval,locale)}</text>
+        {[{y:2,h:22},{y:H-29,h:26}].map(({y:top,h})=><g key={top} data-testid={top===2?'chart-crosshair-time-top':'chart-crosshair-time'}>
+          <rect x={Math.max(0,Math.min(W-hoverStampW,x(hover.index)-hoverStampW/2))} y={top} width={hoverStampW} height={h} fill="var(--chart-cross-bg)" fillOpacity=".6" rx="3"/>
+          <text x={Math.max(hoverStampW/2,Math.min(W-hoverStampW/2,x(hover.index)))} y={top+h/2+4} fill="var(--chart-inverse-ink)" fontSize="12" textAnchor="middle">{hoverStamp}</text>
+        </g>)}
       </g>}
       {!candles.length&&!loading&&<text x={W/2} y={TOP+PH/2} textAnchor="middle" fill="var(--chart-muted)" fontSize="14">{t('行情载入后，将在这里绘制真实走势','Real price history will appear when data loads')}</text>}
     </svg>

@@ -29,3 +29,15 @@ test('appends nothing before the open, when the feed already has today, or on a 
   assert.equal(todayBarFromIntraday('cn', daily, minutes, t('2026-12-12T11:00:00+08:00')), null); // Saturday
   assert.equal(todayBarFromIntraday('cn', daily, minutes.slice(0, 1), t('2026-12-10T11:40:00+08:00')), null); // no minutes from today
 });
+
+test("US: today's daily bar is built from 5-minute bars after the close, stamped 09:30 New York", () => {
+  const ny = (d: string, hm: string) => Date.parse(`${d}T${hm}:00-05:00`) / 1000;
+  const daily = [{ time: ny('2026-12-09', '09:30'), open: 350, high: 355, low: 349, close: 352.27, volume: 1 }];
+  const five = [
+    { time: ny('2026-12-09', '15:55'), open: 352, high: 353, low: 351, close: 352.27, volume: 10 },
+    { time: ny('2026-12-10', '09:30'), open: 351, high: 352, low: 345, close: 346, volume: 100 },
+    { time: ny('2026-12-10', '15:55'), open: 341.4, high: 342, low: 340, close: 341.39, volume: 200 },
+  ];
+  const bar = todayBarFromIntraday('us', daily, five, ny('2026-12-10', '20:24'));
+  assert.deepEqual(bar, { time: ny('2026-12-10', '09:30'), open: 351, high: 352, low: 340, close: 341.39, volume: 300, closed: true });
+});
