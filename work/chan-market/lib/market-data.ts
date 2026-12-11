@@ -508,8 +508,9 @@ async function cryptoCandles(symbol: string, interval: Interval, limit: number):
 }
 async function usCandles(symbol: string, interval: Interval, limit: number): Promise<MarketData> {
   const calendar = interval === '1M' || interval === '1w';
+  // Split/dividend-adjusted Yahoo goes first: equal coverage keeps the earlier candidate, and the
+  // unadjusted Tencent/Eastmoney feeds would show splits (e.g. NVDA 10:1 on 2024-06-10) as crashes.
   const candidates: (() => Promise<MarketData>)[] = [
-    ...(calendar ? [() => usTencentCalendar(symbol,interval,limit)] : []),
     ...(yahooUnavailableUntil>Date.now() ? [] : [async () => {
       try { return await yahooCandles(symbol,interval,limit); }
       catch (error) {
@@ -519,6 +520,7 @@ async function usCandles(symbol: string, interval: Interval, limit: number): Pro
         throw error;
       }
     }]),
+    ...(calendar ? [() => usTencentCalendar(symbol,interval,limit)] : []),
     () => usEastmoneyCandles(symbol,interval,limit),
   ];
   const data = await selectStockHistory(candidates);

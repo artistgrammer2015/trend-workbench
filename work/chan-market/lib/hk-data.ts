@@ -1,5 +1,6 @@
 import type { Instrument, Interval, MarketData } from './market-types';
 import { MarketError, sanitizeCandles, stockBarClosed } from './market-data.ts';
+import { fillHkDailyGaps, fillHkRealtimeTail, loadTencentHkDaily, loadTencentHkMinutes } from './hk-realtime.ts';
 import { aggregateAsiaCalendar, fetchText, yahooAsiaCalendarCandles, type YahooAsiaMarket } from './yahoo-asia.ts';
 
 /**
@@ -114,7 +115,17 @@ export async function tencentHkIndexDaily(symbol: string, fetcher: typeof fetch 
  */
 export async function getHkCandles(symbol: string, interval: Interval, limit: number, fetcher: typeof fetch = fetch, nowMs = Date.now()): Promise<MarketData> {
   const calendar = interval === '1d' || interval === '1w' || interval === '1M';
-  if (!isHkIndex(symbol)) return yahooAsiaCalendarCandles(HK_YAHOO, symbol, interval, limit, fetcher, nowMs);
+  if (!isHkIndex(symbol)) {
+    let data = await yahooAsiaCalendarCandles(HK_YAHOO, symbol, interval, limit, fetcher, nowMs);
+    if (interval === '1w' || interval === '1M') return data;
+    if (interval === '1d') {
+      const days = await loadTencentHkDaily(symbol, fetcher).catch(() => []);
+      data = fillHkDailyGaps(data, days, nowMs / 1000, time => stockBarClosed(time, '1d', 'hk', nowMs / 1000));
+    }
+    // Yahoo HK runs ~15 minutes late; fill today's tail from Tencent's real-time minutes when they load.
+    const minutes = await loadTencentHkMinutes(symbol, fetcher).catch(() => []);
+    return fillHkRealtimeTail(data, minutes, nowMs / 1000);
+  }
   // Index points carry no corporate actions: one label for every feed keeps higher-timeframe checks consistent.
   const yahooIndex = () => yahooAsiaCalendarCandles(HK_YAHOO, symbol, interval, limit, fetcher, nowMs).then(d => ({ ...d, adjustment: INDEX_ADJUSTMENT }));
   if (!calendar) return yahooIndex();
