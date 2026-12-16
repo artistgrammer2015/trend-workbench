@@ -11,6 +11,7 @@ export { getBreakingNews } from './breaking-news.ts';
 export { getEconCalendar, parseCalendarMonth } from './econ-calendar.ts';
 export { getTgbPopularity } from './tgb-popularity.ts';
 export { createXFeedStore, XFeedConfigError } from './x-feed-store.ts';
+export { createSyncStore, SyncError, isSyncDoc } from './cloud-sync.ts';
 import { aggregateEquityFourHour } from './equity-four-hour.ts';
 import { equityExchangeClock, equitySessionOn } from './equity-calendar.ts';
 import { todayBarFromIntraday } from './today-bar.ts';

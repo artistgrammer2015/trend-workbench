@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { getXFeed, parseXFeed, resetXFeedCache, rsshubUrl, htmlToText } from '../lib/x-feed.ts';
+import { getXFeed, parseXFeed, resetXFeedCache, rsshubUrl, htmlToText, X_REFRESH_SECONDS } from '../lib/x-feed.ts';
 import { createXFeedStore, normalizeXHandles } from '../lib/x-feed-store.ts';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -57,7 +57,7 @@ test('builds the RSSHub URL with the key, and the merged feed never carries it',
   assert.ok(!JSON.stringify(result).includes('SECRETKEY'));
   // Cached for the refresh window; a failing account backs off for five minutes.
   await getXFeed(cfg, fetcher, now + 30000);
-  await getXFeed(cfg, fetcher, now + 70000);
+  await getXFeed(cfg, fetcher, now + (X_REFRESH_SECONDS + 10) * 1000);
   assert.equal(calls.filter(c => c.includes('/gone/')).length, 1);
   assert.equal(calls.filter(c => c.includes('/elonmusk/')).length, 2);
 });
@@ -70,7 +70,7 @@ test('a network failure reports a generic message and keeps earlier posts as sta
   const now = Date.parse('2026-12-09T07:00:00Z');
   await getXFeed(cfg, fetcher, now);
   fail = true;
-  const result = await getXFeed(cfg, fetcher, now + 120000);
+  const result = await getXFeed(cfg, fetcher, now + (X_REFRESH_SECONDS + 10) * 1000);
   assert.equal(result.posts.length, 1);
   assert.deepEqual([result.accounts[0].ok, result.accounts[0].stale, result.accounts[0].error], [false, true, 'RSSHub 无法连接或请求超时']);
   assert.ok(!JSON.stringify(result).includes('SECRETKEY'));

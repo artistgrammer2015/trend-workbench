@@ -4,6 +4,7 @@ import {useEffect, useMemo, useRef, useState} from 'react';
 import {ArrowLeft, ExternalLink, Megaphone, RefreshCw, Repeat2, Reply, Save, X} from 'lucide-react';
 import {useLanguage} from '@/lib/language';
 import type {XAccountStatus, XFeed, XPost} from '@/lib/x-feed';
+import {CloudSyncCard} from './cloud-sync-card';
 
 type Lang=(zh:string,en:string)=>string;
 /** How an account entry reads: X handles as @name, 淘股吧 users as 淘股吧·ID. */
@@ -77,10 +78,10 @@ function PostCard({post:p,fresh,t}:{post:XPost;fresh:boolean;t:Lang}){
   </li>;
 }
 
-interface PublicConfig{rsshubUrl:string;accounts:string[];hasKey:boolean;configPath:string}
+interface PublicConfig{rsshubUrl:string;accounts:string[];hasKey:boolean;configPath:string;syncNote?:string;synced?:boolean}
 
 /** Right rail: per-account status plus local settings (RSSHub address, access key, followed accounts). */
-export function XFeedRail({feed,onSaved}:{feed:XFeed|null;onSaved:()=>void}){
+export function XFeedRail({feed,onSaved,onSyncChanged}:{feed:XFeed|null;onSaved:()=>void;onSyncChanged?:()=>void}){
   const {t}=useLanguage();
   const [cfg,setCfg]=useState<PublicConfig|null>(null);
   const [url,setUrl]=useState(''),[key,setKey]=useState(''),[accounts,setAccounts]=useState(''),[msg,setMsg]=useState(''),[busy,setBusy]=useState(false);
@@ -91,7 +92,7 @@ export function XFeedRail({feed,onSaved}:{feed:XFeed|null;onSaved:()=>void}){
       const body={rsshubUrl:url,accounts:accounts.split(/[\s,，]+/).filter(Boolean),...(key.trim()?{accessKey:key.trim()}:{})};
       const r=await fetch('/api/x-feed/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
       const v=await r.json();if(!r.ok)throw new Error(v.error||`HTTP ${r.status}`);
-      setCfg(v);setKey('');setAccounts(v.accounts.map(accountInput).join('\n'));setMsg(t('已保存，正在刷新…','Saved; refreshing…'));onSaved();
+      setCfg(v);setKey('');setAccounts(v.accounts.map(accountInput).join('\n'));setMsg(v.syncNote?t(`已保存到本机；云同步失败：${v.syncNote}`,`Saved locally; cloud sync failed: ${v.syncNote}`):v.synced?t('已保存并同步到云端，正在刷新…','Saved and synced; refreshing…'):t('已保存，正在刷新…','Saved; refreshing…'));onSaved();
     }catch(e){setMsg(e instanceof Error?e.message:t('保存失败','Save failed'));}
     finally{setBusy(false);}
   }
@@ -115,5 +116,6 @@ export function XFeedRail({feed,onSaved}:{feed:XFeed|null;onSaved:()=>void}){
       {msg&&<p className="xf-note">{msg}<button type="button" onClick={()=>setMsg('')} aria-label={t('关闭','Close')}><X size={12}/></button></p>}
       <p className="xf-note">{t('数据来自你自建的 RSSHub（X 每分钟、淘股吧每10分钟更新）；密钥只保存在本机配置文件，不会发送到页面。','Data comes from your self-hosted RSSHub; the key stays in a local config file and is never sent to the page.')}</p>
     </section>
+    <CloudSyncCard onChanged={()=>{onSyncChanged?.();onSaved();}}/>
   </aside>;
 }

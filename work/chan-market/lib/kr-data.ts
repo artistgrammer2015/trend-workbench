@@ -2,6 +2,7 @@ import type { Candle, Instrument, Interval, MarketData } from './market-types';
 import { MarketError, sanitizeCandles, stockBarClosed } from './market-data.ts';
 import { chooseEquityHistory } from './equity-history.ts';
 import { fetchText, yahooAsiaCandles, type YahooAsiaMarket } from './yahoo-asia.ts';
+import { fillKrRealtimeTail, parseNaverKrMinutes, type KrMinute } from './kr-realtime.ts';
 
 /** Korea Exchange (KOSPI / KOSDAQ) via public web endpoints: Yahoo Finance and Naver Finance. */
 export const KR_INTERVALS: Interval[] = ['1m', '5m', '15m', '30m', '1h', '1d', '1w', '1M'];
@@ -110,6 +111,12 @@ export function yahooKrCandles(symbol: string, interval: Interval, limit: number
   return yahooAsiaCandles(KR_YAHOO, symbol, interval, limit, fetcher, nowMs);
 }
 
+/** Today's real-time minute OHLC from Naver (stocks and the three indices). */
+export async function loadNaverKrMinutes(symbol: string, fetcher: typeof fetch = fetch): Promise<KrMinute[]> {
+  const text = await fetchText(`https://api.stock.naver.com/chart/domestic/${isKrIndex(symbol) ? 'index' : 'item'}/${naverKrCode(symbol)}/minute`, 'utf-8', fetcher);
+  try { return parseNaverKrMinutes(JSON.parse(text)); } catch { return []; }
+}
+
 /** Daily/weekly/monthly prefer Naver's deep history (Yahoo daily competes); minutes use Yahoo. Sources are never spliced. */
 export async function getKrCandles(symbol: string, interval: Interval, limit: number): Promise<MarketData> {
   const calendar = interval === '1d' || interval === '1w' || interval === '1M';
@@ -120,6 +127,7 @@ export async function getKrCandles(symbol: string, interval: Interval, limit: nu
   const data = results.flatMap(r => r.status === 'fulfilled' ? [r.value] : []);
   // Naver may name the listing in Korean; keep one identity so the selector accepts both feeds.
   const best = chooseEquityHistory(data.map(d => ({ ...d, instrument: { ...d.instrument, symbol } })));
+  if (best && !calendar) return fillKrRealtimeTail(best, await loadNaverKrMinutes(symbol).catch(() => []), Date.now() / 1000);
   if (best) return best;
   const errors = results.flatMap(r => r.status === 'rejected' ? [r.reason as unknown] : []);
   const error = errors.find(e => e instanceof MarketError && e.status === 404) ?? errors[0];

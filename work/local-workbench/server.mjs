@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { dirname, resolve, relative, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MarketError, getCandles, getOlderHistory, getWorkbenchLiveQuote, getJournalMinutes, getSpotFlow, getBattleTape, searchInstruments, parseMarket, parseSearchMarket, parseInterval, normalizeSymbol, latestHistoryGap, resetMarketNetworkFailures, getStockBond, getBreakingNews, getEconCalendar, parseCalendarMonth, getTgbPopularity, createXFeedStore, XFeedConfigError } from './market-data.mjs';
+import { MarketError, getCandles, getOlderHistory, getWorkbenchLiveQuote, getJournalMinutes, getSpotFlow, getBattleTape, searchInstruments, parseMarket, parseSearchMarket, parseInterval, normalizeSymbol, latestHistoryGap, resetMarketNetworkFailures, getStockBond, getBreakingNews, getEconCalendar, parseCalendarMonth, getTgbPopularity, createXFeedStore, XFeedConfigError, createSyncStore, SyncError, isSyncDoc } from './market-data.mjs';
 import { createNetworkRouteMonitor } from './network-bootstrap.mjs';
 import { createHistoryCache } from './history-cache.mjs';
 import { createLlmService, LlmError } from './llm.mjs';
@@ -39,6 +39,42 @@ const archive=createHistoryCache({getCandles,getOlderHistory,latestHistoryGap});
 const llm=createLlmService(process.env.TREND_WORKBENCH_LLM_CONFIG?{configPath:process.env.TREND_WORKBENCH_LLM_CONFIG}:{});
 const llmJobs=new Map();
 const xFeed=createXFeedStore();
+const sync=createSyncStore();
+// 大V list cloud sync. The cloud copy (doc x-accounts) holds only the account list; the RSSHub address and key
+// stay local. Pull at most every 60 s; a save is pushed right away. Sync failures never block the local feature.
+let xVersion=null,xPulledAt=0,xSyncNote='';
+async function pullXAccounts(force=false){
+  if(!force&&Date.now()-xPulledAt<60000)return;
+  xPulledAt=Date.now();
+  try{
+    if(!(await sync.getConfig()).enabled){xVersion=null;xSyncNote='';return;}
+    const rec=await sync.pull('x-accounts');
+    if(rec.version===0||!Array.isArray(rec.data)){xVersion=0;await pushXAccounts((await xFeed.getConfig()).accounts);return;}
+    xVersion=rec.version;
+    const local=(await xFeed.getConfig()).accounts;
+    if(JSON.stringify(local)!==JSON.stringify(rec.data))await xFeed.saveConfig({accounts:rec.data});
+    xSyncNote='';
+  }catch(error){xSyncNote=error instanceof Error?error.message:'同步失败';}
+}
+async function pushXAccounts(accounts){
+  try{
+    if(!(await sync.getConfig()).enabled)return;
+    try{xVersion=(await sync.push('x-accounts',{baseVersion:xVersion??0,data:accounts})).version;}
+    catch(error){
+      // Another computer saved first: the save made here is the newer intent, so write on top of the current copy.
+      if(!(error instanceof SyncError)||error.status!==409)throw error;
+      xVersion=(await sync.push('x-accounts',{baseVersion:error.current?.version??0,data:accounts})).version;
+    }
+    xSyncNote='';
+  }catch(error){xSyncNote=error instanceof Error?error.message:'同步失败';}
+}
+async function xAccountsView(){await pullXAccounts(true);return {...await xFeed.getConfig(),syncNote:xSyncNote,synced:xVersion!==null&&!xSyncNote};}
+async function saveXAccounts(body){
+  await pullXAccounts(true);
+  const view=await xFeed.saveConfig(body);
+  if(body&&typeof body==='object'&&'accounts' in body)await pushXAccounts(view.accounts);
+  return {...view,syncNote:xSyncNote,synced:xVersion!==null&&!xSyncNote};
+}
 const LLM_BODY_LIMIT=256*1024;
 // Only the AI endpoints accept a body. A JSON content type cannot be sent by a
 // plain cross-site form, and the Host/Origin checks above still apply.
@@ -66,7 +102,8 @@ const server=http.createServer(async(req,res)=>{
   // using the desktop service and its locally configured data feeds.
   if(![`127.0.0.1:${port}`,`localhost:${port}`].includes(req.headers.host||''))return json(res,403,{error:'Local host only'});
   if(req.headers.origin&&![origin,`http://localhost:${port}`].includes(req.headers.origin))return json(res,403,{error:'Local origin only'});
-  const llmPost=req.method==='POST'&&['/api/llm/config','/api/llm/analyze','/api/x-feed/config'].includes((req.url||'').split('?')[0]);
+  const reqPath=(req.url||'').split('?')[0];
+  const llmPost=req.method==='POST'&&(['/api/llm/config','/api/llm/analyze','/api/x-feed/config','/api/sync/config'].includes(reqPath)||/^\/api\/sync\/doc\/[a-z-]+$/.test(reqPath));
   if(req.method!=='GET'&&req.method!=='HEAD'&&!llmPost)return json(res,405,{error:'Read-only endpoint'});
   try{
     const url=new URL(req.url||'/',origin);
@@ -110,8 +147,12 @@ const server=http.createServer(async(req,res)=>{
       catch(error){if(error instanceof RangeError)throw new MarketError(error.message,400);throw error;}
     }
     if(url.pathname==='/api/stock-bond')return json(res,200,await marketRequest(()=>getStockBond()));
-    if(url.pathname==='/api/x-feed/config')return json(res,200,req.method==='POST'?await xFeed.saveConfig(await readJson(req)):await xFeed.getConfig());
-    if(url.pathname==='/api/x-feed')return json(res,200,await xFeed.feed());
+    if(url.pathname==='/api/x-feed/config')return json(res,200,req.method==='POST'?await saveXAccounts(await readJson(req)):await xAccountsView());
+    if(url.pathname==='/api/x-feed'){await pullXAccounts();return json(res,200,await xFeed.feed());}
+    if(url.pathname==='/api/sync/config')return json(res,200,req.method==='POST'?await sync.saveConfig(await readJson(req)):await sync.getConfig());
+    {const m=/^\/api\/sync\/doc\/([a-z-]+)$/.exec(url.pathname);
+      if(m){if(!isSyncDoc(m[1]))return json(res,404,{error:'Unknown document'});
+        return json(res,200,req.method==='POST'?await sync.push(m[1],await readJson(req)):await sync.pull(m[1]));}}
     if(url.pathname==='/api/popularity')return json(res,200,await marketRequest(()=>getTgbPopularity()));
     if(url.pathname==='/api/econ-calendar'){
       let month;try{month=parseCalendarMonth(url.searchParams.get('month'));}catch(error){throw new MarketError(error.message,400);}
@@ -158,6 +199,8 @@ const server=http.createServer(async(req,res)=>{
     res.end(req.method==='HEAD'?undefined:await readFile(asset));
   }catch(error){
     if(error?.code==='ENOENT')return json(res,404,{error:'Not found'});
+    // A stale sync write returns the server copy so the page can merge and retry.
+    if(error instanceof SyncError)return json(res,error.status,{error:error.message,...(error.current!==undefined?{current:error.current}:{})});
     const status=error instanceof MarketError||error instanceof LlmError||error instanceof XFeedConfigError?error.status:502;
     json(res,status,{error:error instanceof Error?error.message:'本机服务暂时无法取得行情。'});
   }

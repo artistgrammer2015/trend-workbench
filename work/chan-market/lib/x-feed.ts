@@ -15,7 +15,7 @@ export interface XFeed { posts: XPost[]; accounts: XAccountStatus[]; asOf: strin
 export interface XFeedConfig { rsshubUrl: string; accessKey: string; accounts: string[]; tgbReplyUrl?: string }
 
 export const X_DEFAULT_ACCOUNTS = ['xiaomustock', 'iiiinvest', 'thankUcrypto', 'elonmusk', 'realDonaldTrump', 'kwkwonxbt', 'laozhang1982', 'tgb:5840393'];
-export const X_REFRESH_SECONDS = 60;
+export const X_REFRESH_SECONDS = 240;
 export const X_HANDLE = /^[A-Za-z0-9_]{1,15}$/;
 /** A 淘股吧 account entry: `tgb:<numeric userID>`. */
 export const TGB_ACCOUNT = /^tgb:(\d{1,12})$/;

@@ -671,3 +671,6 @@ html[data-workbench-theme="tradingview"],html[data-workbench-theme="amethyst"]{-
 .watch-row.selected b,.watch-row.selected small{color:var(--watch-pick)!important}
 .watch-row.selected b{font-weight:600}
 .watch-row.selected:hover{background:color-mix(in srgb,var(--watch-pick) 18%,var(--card,#fff))!important}
+
+.sync-title{display:flex;align-items:center;gap:6px}.sync-actions{display:flex;gap:8px}.sync-actions .xf-save{flex:1}.xf-save.sync-off{flex:0 0 auto;padding:8px 14px;background:transparent;border-color:var(--border);color:var(--secondary)}
+.watch-sync{display:inline-flex;align-items:center;gap:3px;font-size:11px;color:var(--muted-foreground);margin-left:auto;padding:0 4px;cursor:pointer;background:none;border:0}.watch-sync.ok{color:var(--green)}.watch-sync.error{color:var(--red,#d14)}.watch-sync.syncing svg{animation:spin 1s linear infinite}
