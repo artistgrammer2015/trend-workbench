@@ -16,3 +16,7 @@ signing-tools/
 
 # Local-only notes (may contain secrets)
 *.local.md
+
+# Local-only key prefills baked into private packages (contain most of the sync / RSSHub keys)
+work/local-workbench/sync-prefill.txt
+work/local-workbench/rsshub-prefill.txt

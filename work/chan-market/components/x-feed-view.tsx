@@ -80,16 +80,22 @@ function PostCard({post:p,fresh,t}:{post:XPost;fresh:boolean;t:Lang}){
 
 interface PublicConfig{rsshubUrl:string;accounts:string[];hasKey:boolean;configPath:string;syncNote?:string;synced?:boolean}
 
+/** Most of the owner's RSSHub access key, baked into private builds so a new install only types the last digits. Empty in public builds. */
+const RSSHUB_KEY_PREFILL=(process.env.RSSHUB_KEY_PREFILL||'').trim();
+
 /** Right rail: per-account status plus local settings (RSSHub address, access key, followed accounts). */
 export function XFeedRail({feed,onSaved,onSyncChanged}:{feed:XFeed|null;onSaved:()=>void;onSyncChanged?:()=>void}){
   const {t}=useLanguage();
   const [cfg,setCfg]=useState<PublicConfig|null>(null);
   const [url,setUrl]=useState(''),[key,setKey]=useState(''),[accounts,setAccounts]=useState(''),[msg,setMsg]=useState(''),[busy,setBusy]=useState(false);
   useEffect(()=>{void (async()=>{try{const r=await fetch('/api/x-feed/config');const v=await r.json();if(r.ok){setCfg(v);setUrl(v.rsshubUrl);setAccounts(v.accounts.map(accountInput).join('\n'));}}catch{}})();},[]);
+  // A private build bakes most of the access key in; the user types only the last digits and we prepend the prefix.
+  const fullKey=()=>{const e=key.trim();return e&&RSSHUB_KEY_PREFILL&&e.length<RSSHUB_KEY_PREFILL.length?RSSHUB_KEY_PREFILL+e:e;};
   async function save(){
     setBusy(true);setMsg('');
     try{
-      const body={rsshubUrl:url,accounts:accounts.split(/[\s,，]+/).filter(Boolean),...(key.trim()?{accessKey:key.trim()}:{})};
+      const k=fullKey();
+      const body={rsshubUrl:url,accounts:accounts.split(/[\s,，]+/).filter(Boolean),...(k?{accessKey:k}:{})};
       const r=await fetch('/api/x-feed/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
       const v=await r.json();if(!r.ok)throw new Error(v.error||`HTTP ${r.status}`);
       setCfg(v);setKey('');setAccounts(v.accounts.map(accountInput).join('\n'));setMsg(v.syncNote?t(`已保存到本机；云同步失败：${v.syncNote}`,`Saved locally; cloud sync failed: ${v.syncNote}`):v.synced?t('已保存并同步到云端，正在刷新…','Saved and synced; refreshing…'):t('已保存，正在刷新…','Saved; refreshing…'));onSaved();
@@ -111,7 +117,7 @@ export function XFeedRail({feed,onSaved,onSyncChanged}:{feed:XFeed|null;onSaved:
       <label>{t('关注账号（每行一个；X 填 @用户名，淘股吧发帖填 tgb:用户ID，跟帖填 tgbr:用户ID，也可直接粘贴链接）','Accounts (one per line; X as @handle, Taoguba posts as tgb:userID, replies as tgbr:userID, or paste a link)')}<textarea rows={6} value={accounts} onChange={e=>setAccounts(e.target.value)} spellCheck={false}/></label>
       <label>{t('RSSHub 地址','RSSHub address')}<input value={url} onChange={e=>setUrl(e.target.value)} placeholder="http://host:1200" spellCheck={false}/></label>
       <label>{t('访问密钥','Access key')}<span className="xf-keystate">{cfg?.hasKey?t('已保存（不显示）','Saved (hidden)'):t('未设置','Not set')}</span>
-        <input type="password" value={key} onChange={e=>setKey(e.target.value)} placeholder={cfg?.hasKey?t('留空则保持不变','Leave blank to keep'):''} autoComplete="off"/></label>
+        <input type="password" value={key} onChange={e=>setKey(e.target.value)} placeholder={RSSHUB_KEY_PREFILL?t('已预设，只需输入末4位','Preset; type the last 4 digits'):cfg?.hasKey?t('留空则保持不变','Leave blank to keep'):''} autoComplete="off"/></label>
       <button type="button" className="xf-save" onClick={save} disabled={busy}><Save size={14}/>{t('保存','Save')}</button>
       {msg&&<p className="xf-note">{msg}<button type="button" onClick={()=>setMsg('')} aria-label={t('关闭','Close')}><X size={12}/></button></p>}
       <p className="xf-note">{t('数据来自你自建的 RSSHub（X 每分钟、淘股吧每10分钟更新）；密钥只保存在本机配置文件，不会发送到页面。','Data comes from your self-hosted RSSHub; the key stays in a local config file and is never sent to the page.')}</p>

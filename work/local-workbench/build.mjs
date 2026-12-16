@@ -18,11 +18,15 @@ const postcss=require('postcss');
 const tailwind=require('@tailwindcss/postcss');
 execFileSync(process.execPath,['--experimental-strip-types','--test','tests/official-header.test.ts'],{cwd:repo,stdio:'inherit'});
 await mkdir(path.join(app,'public'),{recursive:true});
+// Local-only key prefills baked into private packages. The files (git-ignored, chmod 600) hold most of
+// the sync / RSSHub keys so a new install needs only the last few digits. Absent in public builds → ''.
+const syncPrefill=await readFile(path.join(here,'sync-prefill.txt'),'utf8').then(s=>s.trim()).catch(()=>'');
+const rsshubPrefill=await readFile(path.join(here,'rsshub-prefill.txt'),'utf8').then(s=>s.trim()).catch(()=>'');
 await build({
   absWorkingDir:repo,entryPoints:[path.join(here,'main.tsx')],outfile:path.join(app,'public/app.js'),
   bundle:true,minify:true,format:'esm',platform:'browser',target:'es2022',jsx:'automatic',
   nodePaths:[path.join(repo,'node_modules')],tsconfig:path.join(repo,'tsconfig.json'),
-  alias:{'next/link':path.join(here,'link.tsx')},define:{'process.env.NODE_ENV':'"production"'},
+  alias:{'next/link':path.join(here,'link.tsx')},define:{'process.env.NODE_ENV':'"production"','process.env.SYNC_KEY_PREFILL':JSON.stringify(syncPrefill),'process.env.RSSHUB_KEY_PREFILL':JSON.stringify(rsshubPrefill)},
 });
 await build({absWorkingDir:repo,entryPoints:[path.join(repo,'lib/market-data.ts')],outfile:path.join(app,'market-data.mjs'),bundle:true,format:'esm',platform:'node',target:'node24',minify:false});
 const cssSource=path.join(repo,'app/globals.css');
