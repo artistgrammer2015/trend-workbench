@@ -14,6 +14,20 @@ test('Tencent HK minutes: codes, open prints, lunch rows and per-minute volume',
   assert.deepEqual(m.map(r => [r.time, r.volume, r.amount]), [[hk('09:30'), 100, 1000], [hk('09:30'), 50, 700], [hk('11:59'), 150, 1300], [hk('13:00'), 0, 0], [hk('13:00'), 20, 300]]);
 });
 
+test('index minutes (hkHSTECH) parse and complete a delayed index tail just like stocks', () => {
+  const idxPayload = (rows: string[]) => ({ code: 0, data: { hkHSTECH: { data: { date: '20261211', data: rows } } } });
+  const minutes = parseTencentHkMinutes(idxPayload(['0930 3550.0 100 1000', '0931 3560.9 150 1700']), 'hkHSTECH');
+  assert.deepEqual(minutes.map(r => [r.time, r.price]), [[hk('09:30'), 3550.0], [hk('09:30'), 3560.9]]);
+  const data: MarketData = {
+    instrument: { id: 'hk:HSTECH.HK', symbol: 'HSTECH.HK', name: '恒生科技指数', market: 'hk', exchange: '恒生指数', currency: 'HKD' }, interval: '15m',
+    candles: [{ time: hk('09:30'), open: 3545, high: 3552, low: 3540, close: 3548, volume: 0, closed: false }],
+    source: 'Yahoo', asOf: '', delayNotice: '约延迟20分钟，非交易所直连', adjustment: 'index', warnings: [], availableIntervals: [],
+  };
+  const out = fillHkRealtimeTail(data, parseTencentHkMinutes(idxPayload(['0931 3560.9 150 1700', '0944 3566.0 200 2400']), 'hkHSTECH'), hk('09:44') + 90);
+  assert.equal(out.candles.at(-1)!.close, 3566.0);
+  assert.match(out.warnings.at(-1)!, /腾讯实时分时/);
+});
+
 const base = (interval: '15m' | '1d', candles: MarketData['candles']): MarketData => ({
   instrument: { id: 'hk:7709.HK', symbol: '7709.HK', name: 'x', market: 'hk', exchange: 'HKEX', currency: 'HKD' }, interval, candles,
   source: 'Yahoo', asOf: '', delayNotice: '约延迟20分钟，非交易所直连', adjustment: '', warnings: [], availableIntervals: [],

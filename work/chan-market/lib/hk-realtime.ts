@@ -97,8 +97,8 @@ function withNote(data: MarketData): MarketData {
     warnings: [...data.warnings, 'Yahoo港股行情延迟约15分钟；最新一段K线由腾讯实时分时补齐（按分钟最新价构成，可能漏掉分钟内的极值）。'] };
 }
 
-export async function loadTencentHkMinutes(symbol: string, fetcher: typeof fetch): Promise<HkMinute[]> {
-  const code = tencentHkCode(symbol);
+/** `code` overrides the derived stock code — HK indices pass their Tencent minute code (e.g. `hkHSTECH`). */
+export async function loadTencentHkMinutes(symbol: string, fetcher: typeof fetch, code: string | null = tencentHkCode(symbol)): Promise<HkMinute[]> {
   if (!code) return [];
   const response = await fetcher(`https://web.ifzq.gtimg.cn/appstock/app/minute/query?code=${code}`, { signal: AbortSignal.timeout(8000) });
   if (!response.ok) return [];

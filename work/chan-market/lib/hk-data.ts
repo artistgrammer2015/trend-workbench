@@ -128,7 +128,12 @@ export async function getHkCandles(symbol: string, interval: Interval, limit: nu
   }
   // Index points carry no corporate actions: one label for every feed keeps higher-timeframe checks consistent.
   const yahooIndex = () => yahooAsiaCalendarCandles(HK_YAHOO, symbol, interval, limit, fetcher, nowMs).then(d => ({ ...d, adjustment: INDEX_ADJUSTMENT }));
-  if (!calendar) return yahooIndex();
+  // Yahoo HK indices run ~15 minutes late; fill today's intraday tail from Tencent's real-time index minutes.
+  if (!calendar) {
+    const data = await yahooIndex();
+    const minutes = await loadTencentHkMinutes(symbol, fetcher, 'hk' + HK_INDICES[symbol].tencent).catch(() => []);
+    return fillHkRealtimeTail(data, minutes, nowMs / 1000);
+  }
   const yahoo = await yahooIndex().catch(() => null);
   if (yahoo && yahoo.candles.length >= Math.min(200, limit)) return yahoo;
   const daily = await tencentHkIndexDaily(symbol, fetcher, nowMs).catch(error => { if (yahoo) return null; throw error; });
