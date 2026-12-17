@@ -21,10 +21,16 @@ const BOSS10:[string,string][]=[
   ['🔟老板 4 等右侧确认再进，不抢左侧最低点','🔟 Rule 4 · Enter on right-side confirmation; don’t try to catch the bottom'],
   ['🔟老板 5 别把身家押在一个品种上，哪里有波动就去哪里','🔟 Rule 5 · Never bet everything on one market; go where the volatility is'],
 ];
-const TIPS=[...TIEZONG,...BOSS10];
+// leto_bao's three deepest lessons of 2026 (overarching: protect capital above all).
+const LETO:[string,string][]=[
+  ['leto_bao 1 下降通道绝不死扛：对冲只是减震器、改不了下行，进通道立刻跑，不吃鱼尾。比如7月存储SKHY、MU','leto_bao 1 · Never hold through a downtrend: a hedge only cushions, it won’t reverse the fall—exit on the break, skip the last bite (e.g. July storage SKHY/MU)'],
+  ['leto_bao 2 不碰困境反转：故事胜率低、看不到底，风险与回报完全不成正比。比如赌NFLX不收购华纳、NVDA','leto_bao 2 · Skip turnaround bets: low odds, no visible bottom, reward never matches the risk (e.g. betting NFLX won’t buy Warner, NVDA)'],
+  ['leto_bao 3 只做主流、不恋过气票：再深的护城河、再便宜的估值，不是主流照样跌。主流如上半年光存、下半年防御股、近一月ANT；过气如ASML、TSM，护城河再深也跌','leto_bao 3 · Trade only what’s in favor: even deep moats and cheap valuations keep falling once out of fashion. In favor: H1 optical-storage, H2 defensives, ANT this past month; out of favor: ASML, TSM—fall despite the moat'],
+];
+const TIPS=[...TIEZONG,...BOSS10,...LETO];
 const TITLE:[string,string]=[
-  [...TIEZONG.map(([zh])=>zh),'—— 铁总博弈笔记','',...BOSS10.map(([zh])=>zh),'—— 🔟老板的交易规则'].join('\n'),
-  [...TIEZONG.map(([,en])=>en),'— 铁总博弈笔记','',...BOSS10.map(([,en])=>en),'— 🔟老板’s trading rules'].join('\n'),
+  [...TIEZONG.map(([zh])=>zh),'—— 铁总博弈笔记','',...BOSS10.map(([zh])=>zh),'—— 🔟老板的交易规则','',...LETO.map(([zh])=>zh),'—— leto_bao 的 2026 三条教训（总纲：保住本金）'].join('\n'),
+  [...TIEZONG.map(([,en])=>en),'— 铁总博弈笔记','',...BOSS10.map(([,en])=>en),'— 🔟老板’s trading rules','',...LETO.map(([,en])=>en),'— leto_bao’s three lessons of 2026 (above all: protect your capital)'].join('\n'),
 ];
 const INTERVAL_MS=5000,HOLD_MS=1200,TAIL_MS=1500,SCROLL_PX_PER_S=40;
 
