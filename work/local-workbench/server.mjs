@@ -114,7 +114,7 @@ const server=http.createServer(async(req,res)=>{
       if(llmJobs.size>=20)for(const [id,job] of llmJobs)if(job.status!=='running'){llmJobs.delete(id);if(llmJobs.size<20)break;}
       const id=randomUUID(),job={status:'running',startedAt:Date.now()};
       llmJobs.set(id,job);
-      checkNetworkRoute().then(()=>llm.analyze(body.context)).then(
+      checkNetworkRoute().then(()=>body.kind==='sox'?llm.analyzeSox(body.context):llm.analyze(body.context)).then(
         result=>Object.assign(job,{status:'done',result}),
         error=>Object.assign(job,{status:'error',error:error instanceof Error?error.message:'AI 分析失败'}));
       setTimeout(()=>llmJobs.delete(id),15*60000).unref();
